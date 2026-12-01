@@ -76,12 +76,18 @@ jobs:
           xcodebuild test -project MessageHub.xcodeproj -scheme MessageHub \
             -destination "id=${{ steps.sim.outputs.udid }}" -resultBundlePath build/Tests.xcresult \
             CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=${{ steps.v.outputs.version }} CURRENT_PROJECT_VERSION=${{ steps.v.outputs.build }} \
-            | tee build-test.log | grep -E '(error:|warning: .*(deprecated|unused)|Test Case|Executed|\*\* TEST)' || true
-          test "${PIPESTATUS[0]}" -eq 0
+            > build-test.log 2>&1
+
+      - name: Summary
+        if: always()
+        run: |
+          grep -E '(Test Case .*(passed|failed)|Executed [0-9]+ test|\*\* (TEST|BUILD) (SUCCEEDED|FAILED))' build-test.log | sort -u | tail -80 || true
 
       - name: Errors
         if: failure()
-        run: grep -E 'error:' build-test.log | sort -u | head -100 || true
+        run: |
+          grep -E '(error:|failed:|XCTAssert)' build-test.log | sed 's#^.*/apps/ios/##' | sort -u | head -150 || true
+          tail -40 build-test.log
 
       - name: Export screenshots
         if: always()

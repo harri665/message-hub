@@ -324,7 +324,7 @@ struct PickedFile: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { received in
-            try PickedFile(staged: copy(received.file))
+            try PickedFile(staged: .from(copy(received.file)))
         }
         FileRepresentation(importedContentType: .image) { received in
             let url = try copy(received.file)

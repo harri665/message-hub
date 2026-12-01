@@ -25,7 +25,9 @@ final class DemoHub: URLProtocol {
 
     private static func ago(_ minutes: Double) -> String { Fmt.iso(Date().addingTimeInterval(-minutes * 60)) }
 
-    private static func json(_ v: Any) -> (Int, String, Data) {
+    private static func json(_ v: [String: Any]) -> (Int, String, Data) { encode(v) }
+    private static func json(_ v: [[String: Any]]) -> (Int, String, Data) { encode(v) }
+    private static func encode(_ v: Any) -> (Int, String, Data) {
         (200, "application/json", (try? JSONSerialization.data(withJSONObject: v)) ?? Data("{}".utf8))
     }
 
@@ -103,8 +105,8 @@ final class DemoHub: URLProtocol {
             return json(["tid": tid, "isGroup": group, "title": t["title"]!, "avatar": t["avatar"]!, "archived": false,
                          "pinned": !(t["pinned_at"] is NSNull), "muted": t["muted"]!,
                          "conversations": [["id": group ? 20 : 10, "network": group ? "whatsapp" : "apple", "unread": 0,
-                                            "lastService": group ? "whatsapp" : "imessage"]],
-                         "members": []])
+                                            "lastService": group ? "whatsapp" : "imessage"]] as [[String: Any]],
+                         "members": [] as [Any]])
         case parts.count == 4 && parts[1] == "threads" && parts[3] == "messages":
             if query.contains("before=") { return json([]) }
             return json(parts[2] == "c2" ? ski : parts[2] == "p1" ? ana : Array(ana.prefix(3)))  // oldest first, as the hub sends them
@@ -133,7 +135,7 @@ final class DemoHub: URLProtocol {
         case parts.count == 4 && parts[1] == "messages" && parts[3] == "link-preview":
             return json(["state": "ok", "url": "https://example.com/ramen", "host": "example.com", "title": "Ramen Ya - Fresh noodles daily",
                          "siteName": "Ramen Ya", "rest": "How about the new ramen place?",
-                         "image": ["src": "/api/link-previews/103/image", "width": 1200, "height": 630]])
+                         "image": ["src": "/api/link-previews/103/image", "width": 1200, "height": 630] as [String: Any]])
         case path.hasPrefix("/api/avatars/"), path.hasPrefix("/api/attachments/"), path.hasPrefix("/api/link-previews/"):
             return (200, "image/png", picture(seed: path))
         default:
