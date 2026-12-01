@@ -37,7 +37,15 @@ Rectangle {
         c.stopTyping();
         input.clear();
         Hub.setDraft(c.draftTid, "");
+        Hub.clearSuggestions();
         c.sent();
+    }
+    // A reply suggestion goes into the box; nothing is sent until Send.
+    function pickSuggestion(text) {
+        input.text = text;
+        input.cursorPosition = input.length;
+        Hub.clearSuggestions();
+        c.focusInput();
     }
     onConversationsChanged: picked = 0
     readonly property bool canSend: input.text.trim().length > 0 || staged.length > 0
@@ -198,8 +206,8 @@ Rectangle {
         // Files waiting to be sent, with a way to take each one out.
         Flickable {
             visible: c.staged.length > 0
-            x: 52
-            width: parent.width - 66
+            x: field.x
+            width: parent.width - field.x - 14
             height: visible ? 64 : 0
             contentWidth: stagedRow.width
             clip: true
@@ -250,10 +258,78 @@ Rectangle {
             }
         }
 
+        // Reply suggestions from the AI (the sparkles button): a click puts one in the box, Hide closes them.
+        Item {
+            visible: Hub.suggesting || Hub.suggestions.length > 0 || !!Hub.suggestError
+            x: field.x
+            width: parent.width - field.x - 14
+            height: visible ? suggestFlow.height : 0
+            Flow {
+                id: suggestFlow
+                width: parent.width
+                spacing: 6
+                Text {
+                    visible: Hub.suggesting
+                    height: 26
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Thinking…"
+                    color: Theme.text2
+                    font.pixelSize: 12
+                }
+                Text {
+                    visible: !!Hub.suggestError
+                    width: Math.min(implicitWidth, suggestFlow.width - 50)
+                    topPadding: 5
+                    bottomPadding: 5
+                    text: Hub.suggestError
+                    color: Theme.danger
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: Hub.suggestions
+                    delegate: Rectangle {
+                        id: sug
+                        required property string modelData
+                        width: sugText.width + 24
+                        height: sugText.height + 10
+                        radius: 13
+                        color: sugMa.containsMouse ? Theme.ctrlSel : Theme.ctrl
+                        border.width: 1
+                        border.color: Theme.border
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Put this in the message box: " + sug.modelData
+                        Text {
+                            id: sugText
+                            x: 12
+                            y: 5
+                            width: Math.min(implicitWidth, suggestFlow.width - 24)
+                            text: sug.modelData
+                            color: Theme.text
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                        MouseArea { id: sugMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: c.pickSuggestion(sug.modelData) }
+                    }
+                }
+                Text {
+                    visible: !Hub.suggesting
+                    height: 26
+                    leftPadding: 4
+                    rightPadding: 4
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Hide"
+                    color: Theme.accent
+                    font.pixelSize: 12
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Hub.clearSuggestions() }
+                }
+            }
+        }
+
         Rectangle {
             visible: !!c.replyTo
-            x: 52
-            width: parent.width - 104
+            x: field.x
+            width: parent.width - field.x - 52
             height: 30
             radius: 8
             color: Theme.ctrl
@@ -296,9 +372,40 @@ Rectangle {
                 MouseArea { id: attachMa; anchors.fill: parent; hoverEnabled: true; onClicked: Hub.pickFile(c.conversationId) }
             }
 
+            // Suggest replies with AI (you choose what to send), when the hub has AI features.
+            Rectangle {
+                id: suggestBtn
+                anchors.left: attach.right
+                anchors.leftMargin: 6
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: (34 - height) / 2
+                width: 28
+                height: 28
+                radius: 14
+                visible: Hub.aiEnabled
+                color: suggestMa.containsMouse && !Hub.suggesting ? Qt.darker(Theme.ctrl, 1.2) : Theme.ctrl
+                Accessible.role: Accessible.Button
+                Accessible.name: "Suggest replies with AI (you choose what to send)"
+                Glyph {
+                    anchors.centerIn: parent
+                    name: "sparkles"
+                    width: 14
+                    height: 14
+                    color: Hub.suggesting ? Theme.text3 : Theme.accent
+                }
+                MouseArea {
+                    id: suggestMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !Hub.suggesting
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Hub.suggestReplies()
+                }
+            }
+
             Rectangle {
                 id: field
-                anchors.left: attach.right
+                anchors.left: suggestBtn.visible ? suggestBtn.right : attach.right
                 anchors.leftMargin: 10
                 anchors.right: parent.right
                 anchors.rightMargin: 14

@@ -173,6 +173,12 @@ Item {
                             width: Math.max(40, Math.round(lw * k))
                             height: Math.max(40, Math.round(lh * k))
                             property int attempt: 0
+                            // What the hub's AI saw in the photo, when it has looked: the photo's accessible name, and
+                            // its tooltip (a caption over the photo after a moment's hover).
+                            readonly property string description: a.description ?? ""
+                            Accessible.role: Accessible.Graphic
+                            Accessible.name: description ? "Photo: " + description : (a.filename || "Photo")
+                            HoverHandler { id: photoHover }
                             Connections {
                                 target: photo
                                 function onStatusChanged() { if (photo.status === Image.Ready) Hub.noteImageSize(imgItem.a.id, photo.natural.width, photo.natural.height); }
@@ -212,6 +218,28 @@ Item {
                                 radius: 9
                                 color: Qt.rgba(0, 0, 0, 0.55)
                                 Text { id: gifLabel; anchors.centerIn: parent; text: "GIF"; color: "white"; font.pixelSize: 10; font.family: Theme.boldFont; font.weight: Font.DemiBold }
+                            }
+                            Timer { id: tipDelay; interval: 700; running: photoHover.hovered && !!imgItem.description }
+                            Rectangle {
+                                visible: photoHover.hovered && !tipDelay.running && !!imgItem.description && photo.status === Image.Ready
+                                x: 6
+                                y: parent.height - height - 6
+                                width: parent.width - 12
+                                height: tipText.height + 10
+                                radius: 10
+                                color: Qt.rgba(0, 0, 0, 0.72)
+                                Text {
+                                    id: tipText
+                                    x: 8
+                                    y: 5
+                                    width: parent.width - 16
+                                    text: "AI description: " + imgItem.description
+                                    color: "white"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: Math.max(1, Math.floor((imgItem.height - 22) / 15))
+                                    elide: Text.ElideRight
+                                }
                             }
                             MouseArea {
                                 anchors.fill: parent

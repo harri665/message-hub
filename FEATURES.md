@@ -25,6 +25,10 @@ Rules:
 | Search people and messages, with `from:` `in:` `has:` `before:` `after:` `during:` `is:` `service:` | yes | yes | yes | |
 | Search filter suggestions as you type | yes | yes | yes | |
 | Open a search result at its message | yes | yes | yes | |
+| Search by meaning (AI) | yes | yes | yes | All AI features need the hub's AI (Cloudflare Workers AI) and show only when it is on |
+| Ask AI: an answer from your messages, with citations that open them | yes | yes | yes | |
+| AI reply suggestions in the message box (fill the box, never send) | yes | yes | yes | |
+| AI photo descriptions | yes | yes | yes | Web and desktop: hover caption; desktop and iOS: caption in the photo viewer |
 | Search inside one conversation | yes | no | no | |
 | Merged conversation view, separators, tails, group sender names | yes | yes | yes | |
 | Load older messages when scrolling up | yes | yes | yes | |

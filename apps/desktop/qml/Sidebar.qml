@@ -14,6 +14,22 @@ Rectangle {
     readonly property bool searching: Hub.filter.trim().length > 0
     function focusSearch() { search.focusField(); }
     function open(tid) { Hub.openThread(tid); side.opened(); }
+    // A search-by-meaning hit or an AI answer's source: the chat, scrolled to the message.
+    function openAt(tid, messageId) {
+        side.open(tid);
+        if (messageId > 0) Hub.revealMessage(messageId);
+    }
+    property bool aiSourcesOpen: false  // the AI answer's "From N conversations" list is expanded
+    Connections {
+        target: Hub
+        function onAiAnswerChanged() { side.aiSourcesOpen = false; }
+    }
+    // For `--dev hit <i>` / `--dev cite <n>` / `--dev sources`: open a match by meaning, an answer's source, or its list.
+    function devHit(i) { const h = Hub.meaningHits[i]; if (h) side.openAt(h.tid, h.messageId); }
+    function devCite(n) {
+        for (const s of (Hub.aiAnswer.sources ?? [])) if (s.n === Number(n)) side.openAt(s.tid, s.messageId);
+    }
+    function devSources() { side.aiSourcesOpen = !side.aiSourcesOpen; }
     // Alt+Up / Alt+Down: next or previous conversation.
     function step(d) {
         const n = Hub.threads.count;
@@ -253,6 +269,18 @@ Rectangle {
                     onClicked: side.open(tid)
                 }
             }
+            // Matches by meaning and Ask AI, when the hub has AI features.
+            Loader {
+                active: Hub.aiEnabled && Hub.filter.trim().length >= 3
+                width: list.width
+                sourceComponent: AiSearch {
+                    width: list.width
+                    sourcesOpen: side.aiSourcesOpen
+                    onSourcesToggled: side.aiSourcesOpen = !side.aiSourcesOpen
+                    onOpenRequested: (tid, messageId) => side.openAt(tid, messageId)
+                }
+            }
+            Item { width: 1; height: 12 }
         }
     }
 }

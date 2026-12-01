@@ -88,6 +88,16 @@ New features go into the shared code; something that can only exist on one syste
   reconnects. Click it to open the hub's settings in the browser. The gear menu has **Hub Settings...** too, where BlueBubbles,
   WhatsApp linking and Claude connector tokens are set up.
 - **Inbox filters**: All / Unread / iMessage / WhatsApp under the search field, like the web app's.
+- **AI features**, when the hub has them turned on (see the hub README's AI features); without them nothing changes:
+  - **Search by meaning**: with three or more letters in the search field, a *By meaning* section under the word
+    matches lists up to 8 messages close in meaning (found a moment after you stop typing). Clicking one opens the chat
+    at that message.
+  - **Ask AI**: the button in that section answers the search text from your messages. Its [1] [2] citations open
+    the messages they came from, and *From N conversations* lists them all. Check the messages before relying on it.
+  - **Suggest**: the sparkles button beside **+** in the message box asks for a few replies to the open chat. Clicking
+    one puts it in the box (nothing is sent until you press Send); *Hide* closes them.
+  - **Photo descriptions**: what the hub's AI saw in a photo shows when you hold the pointer over it, and under it in
+    the photo viewer.
 - **Pinned chats**: right-click a chat and choose Pin (or Unpin). Pinned chats stay at the top of the list in the order
   you pinned them, with a small pin and a line under the last one, whatever arrives in other chats. Pins live in the
   hub, so the web app shows the same ones, and nothing is sent to the phone or to WhatsApp. Archiving a chat unpins it.
@@ -232,7 +242,9 @@ To keep notifications coming after login, start it in the background with your s
 [glass](#glass) option, also in the running instance (add `--background` to change it without showing the window).
 
 For development, with `MESSAGE_HUB_DEV=1` set on the running instance, `message-hub --dev "<command>"` drives it:
-`grab <file.png>`, `send <text>`, `filter <text>`, `inbox all|unread|apple|whatsapp`, `approvals [off]`, `approve <id>`, `reject <id>`, `open <tid>`, `reveal <message id>`, `schedule-ui <text>` (opens the schedule picker), `archive <tid>`, `unarchive <tid>`, `archived on|off`, `pin <id>`, `unpin <id>`, `older`, `top`, `list`, `close`, `settings` (opens the gear menu),
+`grab <file.png>`, `send <text>`, `filter <text>`, `ask <question>` (searches for it and presses Ask AI), `hit <i>` (opens match
+*i* by meaning), `cite <n>` (opens the answer's source *n*), `sources` (shows or hides the answer's sources), `suggest`,
+`pick <i>` (puts suggestion *i* in the box; nothing is sent), `hover <x> <y>` (moves the pointer there), `inbox all|unread|apple|whatsapp`, `approvals [off]`, `approve <id>`, `reject <id>`, `open <tid>`, `reveal <message id>`, `schedule-ui <text>` (opens the schedule picker), `archive <tid>`, `unarchive <tid>`, `archived on|off`, `pin <id>`, `unpin <id>`, `older`, `top`, `list`, `close`, `settings` (opens the gear menu),
 `login <server> <password>`, `logout`, `resize <w>x<h>`, `scheme light|dark|system` (overrides the system's dark/light
 mode; Qt 6.8+). `QT_QPA_PLATFORM=offscreen` runs it without a window, and `MESSAGE_HUB_SOCKET` with
 `MESSAGE_HUB_PROFILE=<dir>` (session and cache in that folder, on Linux and Windows alike; `XDG_CONFIG_HOME` /
@@ -244,6 +256,7 @@ to judge the glass take a real screenshot.
 | Path | What it is |
 |---|---|
 | `src/approvals.cpp` | Hub methods for Claude's send requests, the connection status row and the inbox filter |
+| `src/ai.cpp` | Hub methods for the AI features: search by meaning, Ask AI, reply suggestions |
 | `src/hub.*` | Hub API client: sign-in, inbox, open chat, sending, search, live socket, attachments, notifications and file picker (through `Platform`) |
 | `src/theme.*` | Reads and watches the MacShell settings; the glass option (and what Automatic means) and the glass palette |
 | `src/listmodel.*` | List model that applies minimal changes, so lists keep their scroll position and recycle rows |

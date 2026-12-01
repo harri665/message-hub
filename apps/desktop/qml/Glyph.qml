@@ -114,6 +114,21 @@ Canvas {
             ctx.stroke();
             break;
         }
+        case "sparkles": {
+            // a large four-pointed star and a small one (AI features)
+            const star = (cx, cy, r) => {
+                ctx.moveTo(cx, cy - r);
+                ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+                ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+                ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+                ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+                ctx.closePath();
+            };
+            star(w * 0.4, h * 0.58, w * 0.4);
+            star(w * 0.8, h * 0.2, w * 0.2);
+            ctx.fill();
+            break;
+        }
         case "back":
             ctx.moveTo(w * 0.62, h * 0.18); ctx.lineTo(w * 0.3, h * 0.5); ctx.lineTo(w * 0.62, h * 0.82);
             ctx.stroke();

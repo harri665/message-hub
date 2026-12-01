@@ -258,6 +258,7 @@ Hub::Hub()
     connect(this, &Hub::signedInChanged, this, &Hub::inboxChanged);
 
     initApprovals();
+    initAi();
     readConfig();
     // The glass setting is saved with the rest of the config (after reading it, so reading doesn't write it back).
     connect(Theme::instance(), &Theme::glassModeChanged, this, &Hub::writeConfig);
@@ -338,6 +339,8 @@ void Hub::handle(QNetworkReply *reply, JsonCb ok, FailCb fail) {
         if (fail) fail(status, err);
     });
 }
+
+QString Hub::listTimeOf(const QVariant &iso) { return listTime(parseTime(iso)); }
 
 void Hub::setError(const QString &e) {
     if (e == m_error) return;
@@ -695,6 +698,7 @@ void Hub::releaseView() {
     m_filter.clear();
     m_resultModel.setRows({});
     rebuildThreadModel();
+    updateMeaning();
     m_windowActive = false;
 }
 
@@ -990,6 +994,7 @@ void Hub::tryReveal() {
             emit revealRequested(i, id);
             return;
         }
+    if (m_msgs.isEmpty()) return;  // the chat is still loading (opened from a search hit): applyMessages tries again
     if (m_hasOlder && !m_loadingOlder) loadOlder();
     else if (!m_hasOlder && !m_loadingOlder) m_revealId = 0;  // not in this conversation any more
 }

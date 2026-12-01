@@ -220,6 +220,65 @@ private:
     QTimer m_statusTimer;
     QNetworkReply *m_statusReply = nullptr;
 
+    // ---- AI features (ai.cpp): search by meaning, Ask AI, reply suggestions ----
+    // The desktop versions of the web app's AiSearch (under the word search) and the composer's Suggest button.
+    // aiEnabled: the hub has AI features on (GET /api/ai/status, checked with the connection status).
+    Q_PROPERTY(bool aiEnabled READ aiEnabled NOTIFY aiEnabledChanged)
+    // Messages close in meaning to the search text (3 characters or more, 600 ms after typing stops). meaningState is
+    // "" (not shown), "searching", "error" (meaningError says why) or "done"; meaningHits rows: key, tid, messageId,
+    // title, time, snippet.
+    Q_PROPERTY(QString meaningState READ meaningState NOTIFY meaningChanged)
+    Q_PROPERTY(QString meaningError READ meaningError NOTIFY meaningChanged)
+    Q_PROPERTY(QVariantList meaningHits READ meaningHits NOTIFY meaningChanged)
+    // Ask AI about the search text. aiAnswer (empty unless the search text is still the question that was asked):
+    // html (the answer, its [n] citations as links "cite:<tid>:<messageId>"), sources (hit rows as above, plus n),
+    // sourcesLabel ("From 3 conversations") and note ("AI answer (model). Check the messages ...").
+    Q_PROPERTY(QVariantMap aiAnswer READ aiAnswer NOTIFY aiAnswerChanged)
+    Q_PROPERTY(QString aiAnswerError READ aiAnswerError NOTIFY aiAnswerChanged)
+    Q_PROPERTY(bool aiAsking READ aiAsking NOTIFY aiAnswerChanged)
+    // Reply suggestions for the open chat; they only fill the message box. Opening another chat drops them.
+    Q_PROPERTY(QStringList suggestions READ suggestions NOTIFY suggestionsChanged)
+    Q_PROPERTY(bool suggesting READ suggesting NOTIFY suggestionsChanged)
+    Q_PROPERTY(QString suggestError READ suggestError NOTIFY suggestionsChanged)
+public:
+    bool aiEnabled() const { return m_aiEnabled; }
+    QString meaningState() const { return m_meaningState; }
+    QString meaningError() const { return m_meaningError; }
+    QVariantList meaningHits() const { return m_meaningHits; }
+    QVariantMap aiAnswer() const;
+    QString aiAnswerError() const;
+    bool aiAsking() const { return m_asking; }
+    QStringList suggestions() const { return m_suggestions; }
+    bool suggesting() const { return m_suggesting; }
+    QString suggestError() const { return m_suggestError; }
+    Q_INVOKABLE void askAi();             // about the current search text
+    Q_INVOKABLE void suggestReplies();    // for the open chat
+    Q_INVOKABLE void clearSuggestions();
+private:
+    void initAi();                        // called once from the constructor
+    void setAiEnabled(bool on);
+    void updateMeaning();                 // the search text (or aiEnabled) changed
+    void searchMeaning();
+    void setMeaning(const QString &state, const QVariantList &hits = {}, const QString &error = {});
+    QVariantMap hitRow(const QVariantMap &hit) const;
+    bool m_aiEnabled = false;
+    QTimer m_meaningTimer;
+    QString m_meaningQuery;               // the search text meaningState / meaningHits belong to
+    QString m_meaningState;
+    QString m_meaningError;
+    QVariantList m_meaningHits;
+    struct MeaningCached { qint64 at; QVariantList hits; };
+    QHash<QString, MeaningCached> m_meaningCache;  // kept 5 minutes, as the web app does
+    QString m_askQuery;                   // the question the answer (or error) below is for
+    QVariantMap m_askAnswer;
+    QString m_askError;
+    bool m_asking = false;
+    QString m_suggestTid;                 // the chat the suggestions were asked for
+    int m_suggestGen = 0;                 // bumps when they are dropped, so a late answer is ignored
+    QStringList m_suggestions;
+    bool m_suggesting = false;
+    QString m_suggestError;
+
 signals:
     void originalReady(qint64 id, const QUrl &url);
     void serverChanged();
@@ -254,6 +313,11 @@ signals:
     void approvalsOpenChanged();
     void statusChanged();
     void inboxFilterChanged();
+    // ---- AI features (ai.cpp) ----
+    void aiEnabledChanged();
+    void meaningChanged();
+    void aiAnswerChanged();
+    void suggestionsChanged();
 
 private:
     Hub();
@@ -266,6 +330,7 @@ private:
     void setBusy(bool b);
     void setToken(const QString &t);
     void signedOut();
+    static QString listTimeOf(const QVariant &iso);  // the inbox's time label for a hub timestamp
 
     void loadThreads();
     void applyThreads(const QList<QVariantMap> &rows, bool save);

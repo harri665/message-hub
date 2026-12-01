@@ -27,7 +27,7 @@ qt_standard_project_setup(REQUIRES 6.5)
 qt_add_executable(message-hub
   src/main.cpp
   src/app.h
-  src/hub.h src/hub.cpp src/compose.cpp src/approvals.cpp src/linkpreviews.cpp src/imageviewer.cpp
+  src/hub.h src/hub.cpp src/compose.cpp src/approvals.cpp src/ai.cpp src/linkpreviews.cpp src/imageviewer.cpp
   src/theme.h src/theme.cpp
   src/listmodel.h src/listmodel.cpp
   src/searchassist.h src/searchassist.cpp
@@ -69,6 +69,7 @@ qt_add_qml_module(message-hub
     qml/NewMessage.qml
     qml/SidebarExtras.qml
     qml/ApprovalsPanel.qml
+    qml/AiSearch.qml
   RESOURCES
     ../web/public/icons/icon-192.png
 )

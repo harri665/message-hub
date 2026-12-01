@@ -16,7 +16,7 @@ FocusScope {
     Behavior on opacity { NumberAnimation { duration: 140 } }
 
     property bool shown: false
-    property var items: []   // [{ id, filename, mime, width, height }], oldest first
+    property var items: []   // [{ id, filename, mime, width, height, description }], oldest first
     property int index: -1
     readonly property var item: index >= 0 && index < items.length ? items[index] : null
     signal closed()
@@ -36,7 +36,8 @@ FocusScope {
     property real fullH: 0
     readonly property real aspect: natPx.height > 0 ? natPx.width / natPx.height : 1
     readonly property real areaW: Math.max(50, width - 120)
-    readonly property real areaH: Math.max(50, height - 150)
+    // The photo stays centred, so room for the AI description under it is kept at both ends.
+    readonly property real areaH: Math.max(50, height - 150 - (caption.visible ? 2 * caption.height : 0))
     // Zoom (1 = 100%). Until the user zooms, the photo fits the window.
     readonly property real logicalW: (fullW > 0 ? fullW : Math.max(natPx.width, 1)) / dpr
     readonly property real logicalH: logicalW / aspect
@@ -54,7 +55,7 @@ FocusScope {
         const m = Hub.messages;
         for (let i = m.count - 1; i >= 0; --i) {  // the model runs newest first
             for (const a of (m.get(i).attachments || []))
-                if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, filename: a.filename || "", mime: a.mime || "", width: a.width || 0, height: a.height || 0 });
+                if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, filename: a.filename || "", mime: a.mime || "", width: a.width || 0, height: a.height || 0, description: a.description || "" });
         }
         const at = list.findIndex(a => Number(a.id) === Number(id));
         if (at < 0) return;
@@ -260,6 +261,22 @@ FocusScope {
             Timer { id: copied; interval: 1600 }
         }
         Pill { label: "Close"; onClicked: v.close() }
+    }
+    // What the hub's AI saw in the photo, when it has looked.
+    Text {
+        id: caption
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height - (v.items.length > 1 ? 44 : 22) - height
+        width: Math.min(implicitWidth, Math.min(680, parent.width - 160))
+        visible: !!(v.item && v.item.description)
+        text: v.item && v.item.description ? "AI description: " + v.item.description : ""
+        color: Qt.rgba(1, 1, 1, 0.85)
+        font.pixelSize: 12
+        wrapMode: Text.Wrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+        Accessible.name: text
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter

@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJSEngine>
 #include <QLocalServer>
+#include <QMouseEvent>
 #include <QMimeDatabase>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
@@ -248,6 +249,25 @@ void App::dev(const QString &cmd) {
     }
     else if (verb == "new" && w) {  // open the New Message view, as the compose button does
         if (auto *s = w->findChild<QObject *>("sidebar")) QMetaObject::invokeMethod(s, "compose");
+    }
+    // AI features: ask <question> (searches for it and presses Ask AI), hit <i> (opens a match by meaning), cite <n>
+    // (opens the answer's source n), sources (expands the answer's sources), suggest (the composer's Suggest),
+    // pick <i> (puts suggestion i in the message box; nothing is sent).
+    else if (verb == "ask") { Hub::instance()->setFilter(arg); Hub::instance()->askAi(); }
+    else if (verb == "suggest") Hub::instance()->suggestReplies();
+    else if ((verb == "hit" || verb == "cite" || verb == "sources") && w) {
+        if (auto *s = w->findChild<QObject *>("sidebar")) {
+            if (verb == "sources") QMetaObject::invokeMethod(s, "devSources");
+            else QMetaObject::invokeMethod(s, verb == "hit" ? "devHit" : "devCite", Q_ARG(QVariant, arg.toInt()));
+        }
+    }
+    else if (verb == "pick" && w) {
+        if (auto *v = w->findChild<QObject *>("threadView")) QMetaObject::invokeMethod(v, "devPickSuggestion", Q_ARG(QVariant, arg.toInt()));
+    }
+    else if (verb == "hover" && w) {  // hover <x> <y>: move the pointer there (no buttons), e.g. for a photo's description
+        const QPointF p(arg.section(' ', 0, 0).toDouble(), arg.section(' ', 1, 1).toDouble());
+        QMouseEvent move(QEvent::MouseMove, p, w->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(w, &move);
     }
     else if (verb == "resize" && w) w->resize(arg.section('x', 0, 0).toInt(), arg.section('x', 1).toInt());
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

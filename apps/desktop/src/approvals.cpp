@@ -229,6 +229,7 @@ void Hub::refreshAiUsage() {
     handle(m_aiUsageReply, [this](const QJsonDocument &doc) {
         m_aiUsageReply = nullptr;
         const QJsonObject s = doc.object();
+        setAiEnabled(s.value("enabled").toBool());
         QVariantMap u;
         if (s.value("enabled").toBool()) {
             u["owner"] = s.value("owner").toString();

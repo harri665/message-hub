@@ -18,14 +18,21 @@ Item {
     Connections {
         target: Hub
         function onRevealRequested(row, id) {
+            list.follow = false;
             list.positionViewAtIndex(row, ListView.Center);
             view.flashId = id;
+            view.revealRow = row;
             flashTimer.restart();
+            settleTimer.restart();
         }
     }
     Timer { id: flashTimer; interval: 2000; onTriggered: view.flashId = 0 }
+    // Photos around the message get their real height once decoded, which can move it: centre it again once.
+    property int revealRow: -1
+    Timer { id: settleTimer; interval: 600; onTriggered: if (!list.moving && view.revealRow >= 0 && view.revealRow < list.count) list.positionViewAtIndex(view.revealRow, ListView.Center) }
 
     function focusComposer() { composer.focusInput(); }
+    function devPickSuggestion(i) { const s = Hub.suggestions[i]; if (s) composer.pickSuggestion(s); }  // for `--dev pick`
     function devSchedule(text) { composer.scheduleRequested(text, composer.conversationId, 0); }  // for `--dev schedule-ui`
 
     // Start each conversation at its newest message (also when the window opens on one that is already loaded).
