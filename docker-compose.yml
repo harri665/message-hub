@@ -58,6 +58,11 @@ services:
       AI_MODEL_REPLY: ${AI_MODEL_REPLY:-}
       AI_MODEL_VISION: ${AI_MODEL_VISION:-}
       AI_MODEL_FALLBACK: ${AI_MODEL_FALLBACK:-}
+      APNS_KEY: ${APNS_KEY:-}
+      APNS_KEY_FILE: ${APNS_KEY_FILE:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_TOPIC: ${APNS_TOPIC:-}
     volumes:
       - attachments:/data/attachments
     depends_on:

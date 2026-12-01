@@ -14,6 +14,7 @@ import { registerApiRoutes } from './routes/api.js';
 import { registerAiRoutes, startAi } from './ai/index.js';
 import { registerLinkRoutes } from './routes/links.js';
 import { redactUrl, registerMcp } from './mcp.js';
+import { registerPushRoutes, startPush } from './push.js';
 import { startScheduler } from './scheduled.js';
 import { BlueBubbles } from './sources/bluebubbles.js';
 import { WhatsApp } from './sources/whatsapp.js';
@@ -104,6 +105,7 @@ registerApiRoutes(app, bb, wa);
 app.register(async (r) => {
   r.addHook('preHandler', requireSession);
   registerLinkRoutes(r, bb);
+  registerPushRoutes(r);
 });
 registerMcp(app);
 registerAiRoutes(app);
@@ -122,6 +124,7 @@ await app.listen({ port: config.port, host: '0.0.0.0' });
 bb.start().catch((e) => app.log.error(e, 'BlueBubbles start failed'));
 wa.start().catch((e) => app.log.error(e, 'WhatsApp start failed'));
 startScheduler(bb, wa, app.log);
+startPush(app.log);
 startAi(bb, wa, app.log);
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

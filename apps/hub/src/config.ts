@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -49,6 +50,29 @@ export const config = {
       embed: '@cf/baai/bge-m3',
     },
   },
+  /** Apple push notifications for the iPhone app (see push.ts). Off unless the key, key id and team id are set. */
+  push: {
+    /** The .p8 key's contents (APNS_KEY, with literal "\n" allowed), or read from the file at APNS_KEY_FILE. */
+    apnsKey: readApnsKey(),
+    apnsKeyId: process.env.APNS_KEY_ID?.trim() ?? '',
+    apnsTeamId: process.env.APNS_TEAM_ID?.trim() ?? '',
+    /** The app's bundle id. When unset, each device's own registered bundle id is used. */
+    apnsTopic: process.env.APNS_TOPIC?.trim() ?? '',
+  },
 };
 
+function readApnsKey(): string {
+  const inline = process.env.APNS_KEY?.replace(/\\n/g, '\n').trim();
+  if (inline) return inline;
+  const file = process.env.APNS_KEY_FILE?.trim();
+  if (!file) return '';
+  try {
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch (e) {
+    console.warn(`APNS_KEY_FILE ${file} could not be read: ${e instanceof Error ? e.message : e}`);
+    return '';
+  }
+}
+
 export const aiEnabled = () => !!(config.ai.accountId && config.ai.token);
+export const pushEnabled = () => !!(config.push.apnsKey && config.push.apnsKeyId && config.push.apnsTeamId);

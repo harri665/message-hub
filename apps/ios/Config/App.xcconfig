@@ -1,0 +1,7 @@
+// Build settings that differ per person. CI overrides these on the xcodebuild command line (see
+// .github/workflows/ios.yml); for a local Xcode build, put your own values in Local.xcconfig (gitignored).
+MH_BUNDLE_ID = com.harrisonmartin.messagehub
+DEVELOPMENT_TEAM =
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1
+#include? "Local.xcconfig"

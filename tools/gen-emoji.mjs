@@ -2,7 +2,7 @@
 //   npm i emojibase-data   (in any scratch folder)
 //   node tools/gen-emoji.mjs <path to node_modules/emojibase-data>
 // Writes apps/web/src/emoji/shortcodes.json and apps/desktop/emoji/emoji-shortcodes.json (the same file),
-// plus the license notice next to each. Output: [[emoji, name, ...aliases], ...], most popular first.
+// plus the license notice next to each. The iOS app bundles apps/desktop/emoji/emoji-shortcodes.json as it is (apps/ios/project.yml). Output: [[emoji, name, ...aliases], ...], most popular first.
 // Names come from the "github" set (the names Discord and GitHub use), with the "iamcal" set (Slack's names) as aliases.
 import fs from 'node:fs';
 import path from 'node:path';

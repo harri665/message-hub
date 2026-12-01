@@ -7,6 +7,7 @@ Self-hosted web app that syncs iMessage, SMS and WhatsApp from my iPhone into on
 - **`apps/hub`** stores everything in Postgres, merges each person's iMessage and WhatsApp chats into one timeline, and serves the web app.
 - **`apps/web`** is the React PWA: inbox, merged conversations, search, attachments, replies, WhatsApp pairing.
 - **`apps/desktop`** is a native Linux client (C++ / Qt Quick) in the MacShell style, with notifications and a small background footprint. See [its README](apps/desktop/README.md).
+- **`apps/ios`** is the native iPhone and iPad client (SwiftUI), feature for feature the same as the desktop app, with push notifications through the hub. See [its README](apps/ios/README.md) and [FEATURES.md](FEATURES.md).
 
 ## Profile photos
 
@@ -98,6 +99,32 @@ Optional, and free within Cloudflare Workers AI's daily allowance of 10,000 Neur
 Spending order: answers and suggestions may use the whole allowance, but switch to the cheaper Gemma 4 once 80% is used. New photos and messages stop at 90%, and the backlog at 70%. The hub counts Neurons from the token usage Cloudflare reports (`ai_usage` table) and stops for the day if Cloudflare says the allowance is gone. A model that is unavailable (paid-only, retired or busy) is skipped for the next one in its list. Models can be changed with `AI_MODEL_ANSWER`, `AI_MODEL_REPLY`, `AI_MODEL_VISION` and `AI_MODEL_FALLBACK`, and `AI_DAILY_NEURONS` lowers the daily limit.
 
 The database image is `postgres:17-alpine` with pgvector built in (`services/db/Dockerfile`), so the existing data directory carries over. Migration 012 adds the `vector` extension, the `search_chunk` table, `message.search_chunk_id`, the attachment description columns and `ai_usage`. The code is in `apps/hub/src/ai/`.
+
+## Push notifications (iPhone app)
+
+The iPhone app (`apps/ios`) gets notifications for new messages through Apple's push service, so they arrive while the app is closed. The hub sends them itself, straight to Apple: nothing else is in between. Without the settings below the app still works, but it only notifies while it is open (from the live feed), like the web app.
+
+To turn push on, you need a paid Apple Developer account:
+
+1. In the Apple Developer site, open **Certificates, Identifiers & Profiles > Keys**, add a key with **Apple Push Notifications service (APNs)** turned on, and download the `.p8` file (Apple only lets you download it once). Note the **Key ID** shown for it and your **Team ID** (top right of the page, or Membership details).
+2. Set these in the stack's environment and redeploy:
+   - `APNS_KEY`: the contents of the `.p8` file. Newlines can be written as `\n` on one line. Or set `APNS_KEY_FILE` to the path of the file inside the hub container (mount it as a volume).
+   - `APNS_KEY_ID`: the Key ID.
+   - `APNS_TEAM_ID`: the Team ID.
+   - `APNS_TOPIC`: the app's bundle id (for example `com.harrisonmartin.messagehub`). Optional: without it, the bundle id each phone registered with is used.
+3. Open the iPhone app (or sign in again) and allow notifications. It registers its device token with the hub.
+
+One key works for every hub and for both debug builds (APNs sandbox) and TestFlight / App Store builds (production); each phone tells the hub which one it is. The hub pushes every new incoming message, but not ones in muted or archived chats, and never your own. The title and text are the ones the desktop app shows ("Ana", or "Ana in Ski Trip"; "Sent an attachment" for a photo with no words), the app icon badge is the unread count of chats that aren't muted or archived, and the notification is grouped with its chat. Tapping it opens the chat, and **Reply** answers from the notification. A phone Apple reports as gone (the app was deleted) is removed; other errors are kept per device in `push_device.last_error`.
+
+API (all need a signed-in session):
+
+| Request | What it does |
+|---|---|
+| `POST /api/push/devices` `{token, environment, platform?, bundleId?}` | Register a phone or update it. `token` is the hex APNs device token, `environment` is `sandbox` or `production`. Answers `{ok, enabled}`; `enabled` says whether the hub has APNs settings. |
+| `DELETE /api/push/devices/:token` | Forget a phone (the app does this when you sign out). |
+| `GET /api/push/status` | `{enabled, devices}`. |
+
+The code is in `apps/hub/src/push.ts` (HTTP/2 to Apple with a token signed by the `.p8` key, no extra dependencies) and migration 013 adds the `push_device` table.
 
 Runs as a Portainer stack on TrueNAS and redeploys on every push to `main`.
 

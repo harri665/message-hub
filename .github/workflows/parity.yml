@@ -1,0 +1,31 @@
+name: Parity
+
+# Keeps the desktop (Linux, Windows) and iOS apps feature for feature alike: FEATURES.md must say desktop and iOS
+# match, and a pull request that changes one app's code must change the other, or FEATURES.md, or say
+# "parity: n/a" in its description. See FEATURES.md for the rules.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths: ['FEATURES.md', 'tools/check-parity.mjs', '.github/workflows/parity.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: FEATURES.md and this change
+        env:
+          PARITY_NOTE: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            node tools/check-parity.mjs --diff "origin/${{ github.base_ref }}"
+          else
+            node tools/check-parity.mjs
+          fi

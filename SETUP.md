@@ -32,6 +32,7 @@ Either run `ssh -t truenas python3 ~/portainer-create-stack.py` (copy of `deploy
    - `APP_PASSWORD`: the password you'll sign in with.
    - `BLUEBUBBLES_URL=http://192.168.1.179:1234`, `BLUEBUBBLES_PASSWORD`: from step 1.
    - `HUB_PORT=8095` (free on TrueNAS).
+   - Optional, for iPhone app notifications while it is closed: `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` (and `APNS_TOPIC`). See "Push notifications (iPhone app)" in the README.
 3. Turn on the stack **webhook** and copy its URL. Add it to the GitHub repo as the secret `PORTAINER_WEBHOOK_URL` so every push to `main` redeploys.
 4. Deploy. The app is then at `http://truenas:8095` (or the Tailscale address of TrueNAS, port 8095).
 5. Optional: put it behind Nginx Proxy Manager on a subdomain with HTTPS, then set `SECURE_COOKIES=true`.

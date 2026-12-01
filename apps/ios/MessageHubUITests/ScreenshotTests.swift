@@ -1,0 +1,70 @@
+import XCTest
+
+/// Smoke test and screenshots, like the desktop workflow's: the sign-in screen, then the demo hub's inbox, a chat,
+/// search, the message box and New Message. CI attaches the screenshots to the run (screenshots-ios).
+final class ScreenshotTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    func testSignInScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-reset"]
+        app.launch()
+        XCTAssertTrue(app.buttons["signIn"].waitForExistence(timeout: 15))
+        shot(app, "01-sign-in")
+    }
+
+    func testDemoTour() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+
+        let ana = app.descendants(matching: .any)["thread-p1"].firstMatch
+        XCTAssertTrue(ana.waitForExistence(timeout: 15), "the demo inbox should list Ana")
+        sleep(1)
+        shot(app, "02-inbox")
+
+        ana.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composerField"].firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        shot(app, "03-chat")
+
+        let field = app.descendants(matching: .any)["composerField"].firstMatch
+        field.tap()
+        field.typeText("Hello :smi")
+        sleep(1)
+        shot(app, "04-composer-emoji")
+
+        // Back to the inbox (iPhone) and search.
+        if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }
+        let search = app.searchFields.firstMatch
+        if search.waitForExistence(timeout: 5) {
+            search.tap()
+            search.typeText("ramen")
+            sleep(2)
+            shot(app, "05-search")
+            if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
+        }
+
+        let group = app.descendants(matching: .any)["thread-c2"].firstMatch
+        if group.waitForExistence(timeout: 5) {
+            group.tap()
+            sleep(2)
+            shot(app, "06-group-chat")
+            if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }
+        }
+
+        let compose = app.buttons["newMessage"].firstMatch
+        if compose.waitForExistence(timeout: 5) {
+            compose.tap()
+            sleep(1)
+            shot(app, "07-new-message")
+        }
+    }
+}
