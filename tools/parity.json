@@ -1,0 +1,55 @@
+{
+  "_about": "Hub routes an app doesn't call, and why. tools/check-parity.mjs fails for any other hub route an app never calls. Keys are \"METHOD /api/path\"; values name the app (web, desktop, ios, or all) and the reason. A reason is a promise that the gap is deliberate: when one stops being true, delete it and build the feature.",
+  "notCalled": {
+    "GET /api/auth/me": {
+      "desktop": "Keeps its session and learns it ended from any 401; the web app asks on page load.",
+      "ios": "Keeps its session in the Keychain and learns it ended from any 401; the web app asks on page load."
+    },
+    "POST /api/auth/setup": {
+      "desktop": "The hub's first password is set in the web app the first time it is opened.",
+      "ios": "The hub's first password is set in the web app the first time it is opened."
+    },
+    "GET /api/link-previews/:id/:kind": {
+      "all": "Every app loads these from the image and icon paths in the link-preview answer, never by building the URL."
+    },
+    "GET /api/mcp/tokens": {
+      "desktop": "Claude connector tokens are managed in the hub's web settings, which the app opens.",
+      "ios": "Claude connector tokens are managed in the hub's web settings, which the app opens."
+    },
+    "POST /api/mcp/tokens": {
+      "desktop": "Claude connector tokens are managed in the hub's web settings, which the app opens.",
+      "ios": "Claude connector tokens are managed in the hub's web settings, which the app opens."
+    },
+    "DELETE /api/mcp/tokens/:id": {
+      "desktop": "Claude connector tokens are managed in the hub's web settings, which the app opens.",
+      "ios": "Claude connector tokens are managed in the hub's web settings, which the app opens."
+    },
+    "POST /api/push/devices": {
+      "web": "Web Push isn't built yet (FEATURES.md: notifications while the app is closed, planned).",
+      "desktop": "The desktop app keeps running in the background with the live feed, so it needs no push."
+    },
+    "DELETE /api/push/devices/:token": {
+      "web": "Web Push isn't built yet (FEATURES.md: notifications while the app is closed, planned).",
+      "desktop": "The desktop app keeps running in the background with the live feed, so it needs no push."
+    },
+    "GET /api/push/status": {
+      "all": "For checking push from a shell; the iOS app learns push is on from POST /api/push/devices."
+    },
+    "GET /api/scheduled": {
+      "desktop": "No app shows every chat's scheduled messages in one list; each chat shows its own.",
+      "ios": "No app shows every chat's scheduled messages in one list; each chat shows its own."
+    },
+    "PUT /api/settings/bluebubbles": {
+      "desktop": "Hub settings live in the web app; the app's Hub Settings opens them in the browser.",
+      "ios": "Hub settings live in the web app; the app's Hub Settings opens them in Safari."
+    },
+    "POST /api/whatsapp/pair": {
+      "desktop": "Hub settings live in the web app; the app's Hub Settings opens them in the browser.",
+      "ios": "Hub settings live in the web app; the app's Hub Settings opens them in Safari."
+    },
+    "POST /api/whatsapp/logout": {
+      "desktop": "Hub settings live in the web app; the app's Hub Settings opens them in the browser.",
+      "ios": "Hub settings live in the web app; the app's Hub Settings opens them in Safari."
+    }
+  }
+}

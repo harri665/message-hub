@@ -8,12 +8,17 @@ Rules:
 
 - Every user-facing feature has a row. A new feature adds a row in the same change.
 - Each cell is `yes`, `no`, `n/a` or `planned`.
-- **Desktop and iOS must match.** Where one says `yes`, the other says `yes` or `n/a`. `n/a` means the feature can't
-  exist on that system (window glass on a phone), and the row needs a note saying why. A deliberate difference starts
-  its note with `Only on iOS:` or `Only on desktop:` and the reason; it is a gap to close, not a place to park work.
-- A pull request that changes the desktop or iOS app has to change the other one, or this file, or say
-  `parity: n/a` in its description (for a fix that doesn't change what the app does). The Parity workflow checks this.
-- The web app is the reference and the hub's settings live only there, so `no` is allowed in the Web column.
+- **All three apps must match.** Where one app says `yes`, the others say `yes`, `n/a` or `planned`:
+  - `n/a` means the feature can't exist there (window glass on a phone); the note says why.
+  - `planned` is a known gap, listed by the check on every run until it is built.
+  - `no` is only allowed when the note starts with `Only on <apps>:` and the reason (for example a phone's app
+    icon badge). It is a deliberate difference, not a place to park work.
+- **Every hub API route is called by every app**, unless `tools/parity.json` says why not. A new hub feature that
+  one app never uses fails the check, which is how the AI features were once missed in the desktop and iOS apps.
+- A pull request that changes one or two apps' code has to change the others too, or this file, or say
+  `parity: n/a` in its description (for a fix that changes nothing a person can see).
+- Run it yourself with `node tools/check-parity.mjs` (`--api` prints which app calls which hub route). The *Parity*
+  workflow runs it on every push and pull request.
 
 | Feature | Web | Desktop | iOS | Notes |
 |---|---|---|---|---|
@@ -29,7 +34,7 @@ Rules:
 | Ask AI: an answer from your messages, with citations that open them | yes | yes | yes | |
 | AI reply suggestions in the message box (fill the box, never send) | yes | yes | yes | |
 | AI photo descriptions | yes | yes | yes | Web and desktop: hover caption; desktop and iOS: caption in the photo viewer |
-| Search inside one conversation | yes | no | no | |
+| Search inside one conversation | yes | planned | planned | |
 | Merged conversation view, separators, tails, group sender names | yes | yes | yes | |
 | Load older messages when scrolling up | yes | yes | yes | |
 | Delivered / Read / Sending / Not Delivered status | yes | yes | yes | |
@@ -48,7 +53,7 @@ Rules:
 | Replies | yes | yes | yes | |
 | Reactions (iMessage tapbacks, WhatsApp emoji), take back by choosing again | yes | yes | yes | |
 | Message menu: react, reply, copy, attachments | yes | yes | yes | iOS: press and hold |
-| Copy Link from the message menu | yes | no | yes | Only on iOS: the desktop menu has Copy (the whole text); the web has Copy Link on a held link |
+| Copy Link from the message menu | yes | planned | yes | The desktop menu has Copy (the whole text) so far |
 | Emoji shortcodes (`:smile:`) in the composer | yes | yes | yes | |
 | Typing indicators, both ways | yes | yes | yes | |
 | WhatsApp shows you online while the app is in front | yes | yes | yes | |
@@ -66,8 +71,8 @@ Rules:
 | Hub settings (BlueBubbles, WhatsApp linking, Claude tokens) | yes | yes | yes | Desktop and iOS open the web settings |
 | Notifications for new messages, tap opens the chat | yes | yes | yes | |
 | Muted and archived chats don't notify or count as unread | yes | yes | yes | |
-| Notifications while the app is closed | no | yes | yes | Desktop keeps running in the background; iOS uses push from the hub (APNS_* settings) |
-| Reply from the notification | no | yes | yes | Desktop through MacShell's Dynamic Island |
+| Notifications while the app is closed | planned | yes | yes | Desktop keeps running in the background; iOS uses push from the hub (APNS_* settings); web needs Web Push |
+| Reply from the notification | planned | yes | yes | Desktop through MacShell's Dynamic Island; web needs Web Push |
 | Unread count badge | no | no | yes | Only on iOS: the app icon badge; the desktop has no app icon count to set |
 | Light and dark mode | yes | yes | yes | |
 | Window glass | n/a | yes | n/a | A desktop window effect |

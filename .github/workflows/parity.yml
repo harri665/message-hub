@@ -1,14 +1,14 @@
 name: Parity
 
-# Keeps the desktop (Linux, Windows) and iOS apps feature for feature alike: FEATURES.md must say desktop and iOS
-# match, and a pull request that changes one app's code must change the other, or FEATURES.md, or say
-# "parity: n/a" in its description. See FEATURES.md for the rules.
+# Keeps the web, desktop (Linux, Windows) and iOS apps feature for feature alike: FEATURES.md must say they match,
+# every hub API route must be called by every app (or tools/parity.json says why not), and a pull request that
+# changes one app's code must change the others, or FEATURES.md, or say "parity: n/a" in its description.
+# See FEATURES.md for the rules. Runs on every push so a gap shows on the branch before it reaches main.
 
 on:
   pull_request:
   push:
-    branches: [main]
-    paths: ['FEATURES.md', 'tools/check-parity.mjs', '.github/workflows/parity.yml']
+    branches: ['**']
 
 permissions:
   contents: read
@@ -27,5 +27,5 @@ jobs:
           if [ "${{ github.event_name }}" = pull_request ]; then
             node tools/check-parity.mjs --diff "origin/${{ github.base_ref }}"
           else
-            node tools/check-parity.mjs
+            node tools/check-parity.mjs --api
           fi
