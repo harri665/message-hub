@@ -51,8 +51,12 @@ final class ScreenshotTests: XCTestCase {
             search.typeText("ramen")
             sleep(2)
             shot(app, "05-search")
-            if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
         }
+
+        // Start again from the inbox (the search's close button differs between iOS versions).
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["thread-c2"].firstMatch.waitForExistence(timeout: 15))
 
         let group = app.descendants(matching: .any)["thread-c2"].firstMatch
         if group.waitForExistence(timeout: 5) {

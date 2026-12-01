@@ -175,7 +175,7 @@ final class AppModel {
         refreshApprovals()
         refreshStatus()
         Task { await loadReactions() }
-        Notifications.shared.registerIfAllowed()
+        Notifications.shared.registerIfAllowed(demo: demo)
         if let token = Prefs.pushToken { registerPush(token: token) }
     }
 

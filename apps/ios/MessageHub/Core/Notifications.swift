@@ -27,8 +27,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Asks once (after sign-in), then registers with Apple's push service whenever allowed.
-    func registerIfAllowed() {
-        guard app?.demo != true else { return }
+    func registerIfAllowed(demo: Bool = false) {
+        guard !demo, app?.demo != true else { return }
         center.getNotificationSettings { settings in
             Task { @MainActor in
                 switch settings.authorizationStatus {
