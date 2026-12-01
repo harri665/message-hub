@@ -774,6 +774,25 @@ final class AppModel {
         }
     }
 
+    // MARK: AI features (search by meaning, Ask AI, reply suggestions); on when the hub has Cloudflare Workers AI set up
+
+    var aiEnabled: Bool { aiUsage != nil }
+
+    /// Messages that match by meaning (the hub indexes them in the background).
+    func aiSearch(_ q: String) async throws -> [MeaningHit] {
+        try await client.get("/api/ai/search?q=" + q.queryEscaped, as: [MeaningHit].self)
+    }
+
+    /// An answer from your messages, with the messages it used.
+    func aiAsk(_ q: String) async throws -> AIAnswer {
+        try await client.send("POST", "/api/ai/ask", ["q": q], as: AIAnswer.self)
+    }
+
+    /// Replies the AI suggests for a chat. They only fill the message box; nothing is sent.
+    func suggestReplies(_ tid: String) async throws -> [String] {
+        try await client.send("POST", "/api/threads/\(tid)/suggest-replies", [:], as: ReplySuggestions.self).suggestions
+    }
+
     /// The hub's web settings (BlueBubbles, WhatsApp linking, Claude tokens), in Safari.
     var hubSettingsURL: URL? { URL(string: server + "/#/settings") }
 

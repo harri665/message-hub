@@ -34,6 +34,9 @@ private struct ChatContent: View {
     @State private var editing: ScheduledMessage?
     @State private var highlighted: Int64?
     @State private var showDetails = false
+    /// The chat has been scrolled to its newest message once; until then paging back is held off, so opening a chat
+    /// never starts loading older messages (which pushed the view up, away from the newest message).
+    @State private var settled = false
 
     private let bottomID = "bottom"
 
@@ -44,7 +47,7 @@ private struct ChatContent: View {
                     if chat.hasOlder {
                         ProgressView()
                             .padding()
-                            .onAppear { chat.loadOlder() }
+                            .onAppear { if settled { chat.loadOlder() } }
                     }
                     ForEach(Array(chat.items.reversed())) { item in
                         MessageRowView(item: item, chat: chat, highlighted: highlighted == item.id && item.id != 0,
@@ -62,10 +65,25 @@ private struct ChatContent: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
             }
-            .defaultScrollAnchor(.bottom)
+            .modifier(StayAtBottom())
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: chat.items.first?.key) { _, _ in
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomID, anchor: .bottom) }
+            .onChange(of: chat.items.first?.key) { old, _ in
+                guard chat.revealId == nil, highlighted == nil else { return }
+                if settled && old != nil {
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                } else {
+                    proxy.scrollTo(bottomID, anchor: .bottom)
+                }
+            }
+            .task(id: chat.tid) {
+                // Land on the newest message, and stay there while the cached page is replaced by the hub's and
+                // photos take their real size.
+                for ms in [0, 120, 350, 800] {
+                    try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                    if chat.revealId != nil || chat.revealReady != nil || highlighted != nil { break }
+                    proxy.scrollTo(bottomID, anchor: .bottom)
+                }
+                settled = true
             }
             .onChange(of: app.isTyping(chat.tid)) { _, typing in
                 if typing { withAnimation { proxy.scrollTo(bottomID, anchor: .bottom) } }
@@ -150,6 +168,20 @@ private struct ChatContent: View {
             } catch {
                 app.error = error.localizedDescription
             }
+        }
+    }
+}
+
+/// Keeps a chat at its newest message: starts at the bottom, and (iOS 18+) stays anchored there when the content
+/// grows, such as older messages loading above or photos taking their real size.
+private struct StayAtBottom: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        } else {
+            content.defaultScrollAnchor(.bottom)
         }
     }
 }

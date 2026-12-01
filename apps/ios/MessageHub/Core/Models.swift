@@ -255,3 +255,39 @@ struct ReactionSets: Codable, Sendable {
     var apple: [String]?
     var whatsapp: [String]?
 }
+
+// MARK: AI (the hub's Cloudflare Workers AI features; apps/hub/src/ai)
+
+/// GET /api/ai/search: a few consecutive messages that match by meaning. Also an Ask AI source (with its number n).
+struct MeaningHit: Codable, Identifiable, Hashable, Sendable {
+    var chunkId: Int64
+    var tid: String
+    var threadTitle: String?
+    var isGroup: Bool?
+    var messageId: Int64?
+    var firstSentAt: String?
+    var lastSentAt: String?
+    var text: String?
+    var score: Double?
+    var n: Int?
+
+    var id: Int64 { chunkId }
+    /// The first three lines joined with " · ", at most 220 characters (as the web app shows it).
+    var snippet: String {
+        let s = (text ?? "").split(separator: "\n", omittingEmptySubsequences: false).prefix(3).joined(separator: " \u{00B7} ")
+        return s.count > 220 ? String(s.prefix(220)) + "\u{2026}" : s
+    }
+}
+
+/// POST /api/ai/ask: an answer with [1] [2] citations that refer to sources[].n.
+struct AIAnswer: Codable, Hashable, Sendable {
+    var answer: String
+    var sources: [MeaningHit]
+    var model: String?
+}
+
+/// POST /api/threads/:tid/suggest-replies
+struct ReplySuggestions: Codable, Sendable {
+    var suggestions: [String]
+    var model: String?
+}

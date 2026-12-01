@@ -26,6 +26,18 @@ struct ImageViewer: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .automatic : .never))
+            .overlay(alignment: .bottom) {
+                // What the hub's AI saw in the photo, when it has described it.
+                if photos.indices.contains(index), let d = photos[index].description, !d.isEmpty {
+                    Label(d, systemImage: "sparkles")
+                        .font(.footnote)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.6)))
+                        .padding(.horizontal, 16).padding(.bottom, 36)
+                        .accessibilityLabel("AI description: " + d)
+                }
+            }
             .background(Color.black.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar, .bottomBar)

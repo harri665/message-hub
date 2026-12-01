@@ -37,6 +37,13 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)
         shot(app, "03-chat")
 
+        let suggest = app.buttons["suggestReplies"].firstMatch
+        if suggest.waitForExistence(timeout: 5) {
+            suggest.tap()
+            sleep(2)
+            shot(app, "03b-suggested-replies")
+        }
+
         let field = app.descendants(matching: .any)["composerField"].firstMatch
         field.tap()
         field.typeText("Hello :smi")
@@ -48,9 +55,15 @@ final class ScreenshotTests: XCTestCase {
         let search = app.searchFields.firstMatch
         if search.waitForExistence(timeout: 5) {
             search.tap()
-            search.typeText("ramen")
-            sleep(2)
+            search.typeText("dinner plans")
+            sleep(3)
             shot(app, "05-search")
+            let ask = app.buttons["askAI"].firstMatch
+            if ask.waitForExistence(timeout: 5) {
+                ask.tap()
+                sleep(2)
+                shot(app, "05b-ask-ai")
+            }
         }
 
         // Start again from the inbox (the search's close button differs between iOS versions).

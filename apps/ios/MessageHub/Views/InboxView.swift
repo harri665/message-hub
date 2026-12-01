@@ -36,6 +36,10 @@ struct InboxView: View {
                 }
             }
             if searching { resultsSection }
+            let q = app.filter.trimmingCharacters(in: .whitespaces)
+            if searching && app.aiEnabled && q.count >= 3 {
+                AISearchSection(query: q) { tid, messageId in open(tid: tid, messageId: messageId) }
+            }
         }
         .listStyle(.plain)
         .navigationTitle(app.showArchived ? "Archived" : "Messages")
@@ -177,8 +181,12 @@ struct InboxView: View {
 
     private func open(_ hit: SearchHit) {
         guard let tid = hit.tid else { return }
+        open(tid: tid, messageId: hit.id)
+    }
+
+    private func open(tid: String, messageId: Int64?) {
         let chat = app.openChat(tid)
-        chat.reveal(hit.id)
+        if let messageId, messageId > 0 { chat.reveal(messageId) }
         selection = tid
     }
 

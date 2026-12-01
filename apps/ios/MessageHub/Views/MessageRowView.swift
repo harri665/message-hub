@@ -249,7 +249,8 @@ struct AttachmentView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(attachment.description ?? "Photo")
+        .accessibilityLabel(attachment.description.map { "Photo. AI description: " + $0 } ?? "Photo")
+        .help(attachment.description.map { "AI description: " + $0 } ?? "")
     }
 
     private var chip: some View {

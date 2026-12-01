@@ -20,6 +20,10 @@ struct ComposerView: View {
     @State private var recorder = VoiceRecorder()
     @State private var lastTyping = Date.distantPast
     @State private var loadingFiles = false
+    // Reply suggestions from the AI: they only fill the box, nothing is sent until Send is pressed.
+    @State private var suggestions: [String]?
+    @State private var suggesting = false
+    @State private var notice: String?
     @FocusState private var focused: Bool
 
     init(chat: ChatModel, replyTo: Binding<MessageItem?>) {
@@ -40,6 +44,8 @@ struct ComposerView: View {
             Divider()
             if let r = replyTo { replyBar(r) }
             if let trig = SearchAssist.emojiTrigger(text, caret: text.count) { emojiList(trig) }
+            if let notice { noticeRow(notice) }
+            if let suggestions { suggestionRow(suggestions) }
             if !files.isEmpty { stagedRow }
             if recorder.recording { recordingBar } else { inputRow }
         }
@@ -154,6 +160,19 @@ struct ComposerView: View {
             }
             .accessibilityIdentifier("composerPlus")
 
+            if app.aiEnabled {
+                Button(action: suggest) {
+                    Group {
+                        if suggesting { ProgressView().controlSize(.small) } else { Image(systemName: "sparkles").font(.system(size: 17, weight: .semibold)) }
+                    }
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color(uiColor: .secondarySystemFill)))
+                }
+                .disabled(suggesting)
+                .accessibilityLabel("Suggest replies")
+                .accessibilityIdentifier("suggestReplies")
+            }
+
             VStack(alignment: .leading, spacing: 2) {
                 if chat.conversations.count > 1 { servicePicker }
                 TextField(Fmt.serviceLabel(service), text: $text, axis: .vertical)
@@ -254,6 +273,59 @@ struct ComposerView: View {
         text = String(text.prefix(start)) + e + " "
     }
 
+    private func noticeRow(_ text: String) -> some View {
+        HStack {
+            Text(text).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button { notice = nil } label: { Image(systemName: "xmark").font(.caption) }.foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+    }
+
+    private func suggestionRow(_ list: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").foregroundStyle(.tint).font(.caption)
+                ForEach(list, id: \.self) { s in
+                    Button {
+                        text = s
+                        suggestions = nil
+                        focused = true
+                    } label: {
+                        Text(s).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .frame(maxWidth: 260, alignment: .leading)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Puts this in the message box")
+                }
+                Button("Hide") { suggestions = nil }.font(.caption)
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(.top, 8)
+        .accessibilityIdentifier("suggestions")
+    }
+
+    private func suggest() {
+        let tid = chat.tid
+        suggesting = true
+        notice = nil
+        Task {
+            defer { suggesting = false }
+            do {
+                let list = try await app.suggestReplies(tid)
+                guard chat.tid == tid else { return }
+                suggestions = list
+                if list.isEmpty { notice = "No suggestions for this chat." }
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
+    }
+
     private func send() {
         guard canSend else { return }
         let body = text
@@ -265,6 +337,8 @@ struct ComposerView: View {
         }
         text = ""
         replyTo = nil
+        suggestions = nil
+        notice = nil
         app.setDraft(chat.tid, "")
         if lastTyping != .distantPast { app.sendTyping(tid: chat.tid, conversationId: conversationId, typing: false) }
         lastTyping = .distantPast

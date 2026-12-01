@@ -91,6 +91,15 @@ final class DemoHub: URLProtocol {
             if path == "/api/compose" { return json(["ok": true, "tid": "p1"]) }
             if path.hasPrefix("/api/send-requests/") { return json(["status": "sent"]) }
             if path == "/api/push/devices" { return json(["ok": true, "enabled": false]) }
+            if path == "/api/ai/ask" {
+                return json(["answer": "You and Ana planned dinner at the new ramen place, and she booked the table for 7 [1]. "
+                                + "She also asked if you were still on for tonight [2].",
+                             "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+                             "sources": [meaningHit(1, n: 1), meaningHit(2, n: 2)] as [[String: Any]]])
+            }
+            if path.hasSuffix("/suggest-replies") {
+                return json(["suggestions": ["See you there!", "Running 5 min late", "Can't wait \u{1F35C}"], "model": "@cf/openai/gpt-oss-120b"])
+            }
             return json(["ok": true])
         }
         switch true {
@@ -118,7 +127,10 @@ final class DemoHub: URLProtocol {
             return json(["bluebubbles": ["configured": true, "connected": true, "importing": false],
                          "whatsapp": ["configured": true, "loggedIn": true, "connected": true], "timeZone": "America/Denver"])
         case path == "/api/ai/status":
-            return json(["enabled": false])
+            return json(["enabled": true, "owner": "Harrison", "hubUsedToday": 1234, "usedToday": 1234, "remaining": 8766,
+                         "limit": 10000, "account": ["usedToday": 1234] as [String: Any]])
+        case path == "/api/ai/search":
+            return json([meaningHit(1), meaningHit(2)])
         case path == "/api/reactions":
             return json(["apple": ["\u{2764}\u{FE0F}", "\u{1F44D}", "\u{1F44E}", "\u{1F602}", "\u{203C}\u{FE0F}", "\u{2753}"],
                          "whatsapp": ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F64F}"]])
@@ -141,6 +153,14 @@ final class DemoHub: URLProtocol {
         default:
             return (404, "application/json", Data(#"{"error":"not found"}"#.utf8))
         }
+    }
+
+    private static func meaningHit(_ i: Int, n: Int? = nil) -> [String: Any] {
+        var h: [String: Any] = ["chunkId": i, "tid": "p1", "threadTitle": "Ana Lopez", "isGroup": false, "messageId": i == 1 ? 109 : 101,
+                                "firstSentAt": ago(i == 1 ? 2 : 60 * 25), "lastSentAt": ago(2), "score": 0.8,
+                                "text": i == 1 ? "Ana: See you at 7! The table is booked" : "Ana: Are we still on for dinner tonight?\nMe: Yes! Where do you want to go?"]
+        if let n { h["n"] = n }
+        return h
     }
 
     /// A soft gradient picture, different for each path.
