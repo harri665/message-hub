@@ -26,6 +26,8 @@ struct NewMessageView: View {
     @FocusState private var focus: Field?
     enum Field { case to, text }
 
+    init(onOpen: @escaping (String) -> Void) { self.onOpen = onOpen }
+
     var body: some View {
         NavigationStack {
             Form {

@@ -16,6 +16,15 @@ struct SchedulePickerView: View {
     @State private var working = false
     @State private var error: String?
 
+    init(chat: ChatModel, text: String, conversationId: Int64?, replyTo: Int64?, editing: ScheduledMessage?, onDone: @escaping () -> Void) {
+        self.chat = chat
+        _text = State(initialValue: text)
+        self.conversationId = conversationId
+        self.replyTo = replyTo
+        self.editing = editing
+        self.onDone = onDone
+    }
+
     var body: some View {
         NavigationStack {
             Form {

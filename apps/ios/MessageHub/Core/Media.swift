@@ -114,6 +114,13 @@ struct RemoteImage<Placeholder: View>: View {
     @State private var failed: String?
     @State private var attempt = 0
 
+    init(source: MediaSource, maxPixel: CGFloat = 600, contentMode: ContentMode = .fill, @ViewBuilder placeholder: @escaping () -> Placeholder) {
+        self.source = source
+        self.maxPixel = maxPixel
+        self.contentMode = contentMode
+        self.placeholder = placeholder
+    }
+
     var body: some View {
         Group {
             if let image {

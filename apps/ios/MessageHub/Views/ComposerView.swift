@@ -22,6 +22,11 @@ struct ComposerView: View {
     @State private var loadingFiles = false
     @FocusState private var focused: Bool
 
+    init(chat: ChatModel, replyTo: Binding<MessageItem?>) {
+        self.chat = chat
+        _replyTo = replyTo
+    }
+
     private var conversation: Conversation? {
         let c = chat.conversations
         return c.isEmpty ? nil : c[min(picked, c.count - 1)]

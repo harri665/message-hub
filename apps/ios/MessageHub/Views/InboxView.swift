@@ -9,6 +9,8 @@ struct InboxView: View {
     @State private var showNew = false
     @State private var showSettings = false
 
+    init(selection: Binding<String?>) { _selection = selection }
+
     private var searching: Bool { !app.filter.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
