@@ -130,6 +130,58 @@ jobs:
           name: MessageHub-unsigned-ipa
           path: apps/ios/MessageHub-unsigned.ipa
 
+      # Preview build for your own phones: signed ad hoc for the devices registered in the Apple Developer account
+      # (apps/ios/tools/register-device.mjs), on every push when the App Store Connect secrets are set.
+      # apps/ios/tools/phone-preview.sh installs it on a phone plugged into a Linux PC as soon as it's built.
+      - name: Preview build (ad hoc, for registered devices)
+        id: preview
+        if: github.event_name != 'pull_request'
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUNDLE: ${{ secrets.IOS_BUNDLE_ID }}
+        run: |
+          if [ -z "$TEAM" ] || [ -z "$KEY_ID" ] || [ -z "$ISSUER" ] || [ -z "$KEY_P8" ]; then
+            echo "App Store Connect secrets not set; skipping the preview build."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s' "$KEY_P8" > "$key"
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          bundle=()
+          [ -n "$BUNDLE" ] && bundle=(MH_BUNDLE_ID="$BUNDLE")
+          set -o pipefail
+          xcodebuild archive -project MessageHub.xcodeproj -scheme MessageHub -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Preview.xcarchive "${auth[@]}" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic "${bundle[@]}" \
+            MARKETING_VERSION=${{ steps.v.outputs.version }} CURRENT_PROJECT_VERSION=${{ steps.v.outputs.build }} \
+            > preview-build.log 2>&1 || { grep -E 'error:' preview-build.log | sort -u | head -50; tail -30 preview-build.log; exit 1; }
+          cat > "$RUNNER_TEMP/adhoc.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>release-testing</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>compileBitcode</key><false/>
+            <key>thinning</key><string>&lt;none&gt;</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/Preview.xcarchive -exportOptionsPlist "$RUNNER_TEMP/adhoc.plist" \
+            -exportPath build/preview "${auth[@]}"
+          rm -f "$key"
+          cp build/preview/*.ipa MessageHub-preview.ipa
+          echo "built=1" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.preview.outputs.built == '1'
+        with:
+          name: MessageHub-preview-ipa
+          path: apps/ios/MessageHub-preview.ipa
+          retention-days: 14
+
       # TestFlight: needs an Apple Developer Program membership and these repository secrets:
       #   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (an App Store Connect API key with the App Manager role)
       # and optionally IOS_BUNDLE_ID. Xcode's cloud signing makes the certificate and profile itself.

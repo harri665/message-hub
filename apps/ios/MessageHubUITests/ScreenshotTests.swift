@@ -30,7 +30,9 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         shot(app, "02-inbox")
 
-        ana.tap()
+        // The row, not its avatar: tap the row's name.
+        let anaName = app.staticTexts["Ana Lopez"].firstMatch
+        if anaName.exists && anaName.isHittable { anaName.tap() } else { ana.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["composerField"].firstMatch.waitForExistence(timeout: 10))
         sleep(2)
         shot(app, "03-chat")
@@ -54,7 +56,8 @@ final class ScreenshotTests: XCTestCase {
 
         let group = app.descendants(matching: .any)["thread-c2"].firstMatch
         if group.waitForExistence(timeout: 5) {
-            group.tap()
+            let name = app.staticTexts["Ski Trip"].firstMatch
+            if name.exists && name.isHittable { name.tap() } else { group.tap() }
             sleep(2)
             shot(app, "06-group-chat")
             if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }

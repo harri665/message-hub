@@ -280,6 +280,8 @@ struct ThreadRowView: View {
             }
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("thread-\(thread.tid)")
     }
 }
