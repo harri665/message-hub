@@ -1078,8 +1078,8 @@ func (a *App) handleTyping(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handlePresence marks this device online while the web app is in use, and subscribes to the open chat's presence
-// so its typing updates arrive.
+// handlePresence marks this device online (the hub asks for it only while a message is being typed) or offline, and
+// subscribes to that chat's presence so its typing updates arrive.
 func (a *App) handlePresence(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Available bool   `json:"available"`

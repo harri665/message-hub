@@ -418,10 +418,11 @@ export class WhatsApp {
     await this.call('/typing', { method: 'POST', body: JSON.stringify({ chat, typing, audio }) });
   }
 
-  /** Online while the web app is in use (needed to receive typing updates); chat is the open one-to-one chat, if any. */
-  async setPresence(available: boolean, chat?: string | null) {
-    if (!this.configured) return;
-    await this.call('/presence', { method: 'POST', body: JSON.stringify({ available, chat: chat ?? '' }) });
+  /** Shows me as online or not; chat is the one I am typing in, if any. False when WhatsApp could not be told (not linked). */
+  async setPresence(available: boolean, chat?: string | null): Promise<boolean> {
+    if (!this.configured) return true;
+    const r = await this.call('/presence', { method: 'POST', body: JSON.stringify({ available, chat: chat ?? '' }) });
+    return r?.ok !== false;
   }
 
   /** Whether a +E.164 number has WhatsApp, and the chat id to message it at. */

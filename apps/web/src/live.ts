@@ -41,10 +41,6 @@ export function useLive(enabled: boolean, openTid: string | null) {
   // Kept in a ref so switching conversations doesn't reconnect the socket.
   const tidRef = useRef(openTid);
   tidRef.current = openTid;
-  const reportRef = useRef<() => void>(() => {});
-
-  // The open conversation changed: tell the hub (it subscribes to that WhatsApp chat's typing).
-  useEffect(() => reportRef.current(), [openTid]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -55,22 +51,6 @@ export function useLive(enabled: boolean, openTid: string | null) {
     let retryTimer: number | undefined;
     let offlineTimer: number | undefined;
     const pending = new Set<string>();
-
-    // While this page is visible and focused, WhatsApp shows this device online, as WhatsApp Web does.
-    let lastSent = '';
-    const report = (force = false) => {
-      if (ws?.readyState !== WebSocket.OPEN) return;
-      const msg = JSON.stringify({ type: 'activity', active: !document.hidden && document.hasFocus(), tid: tidRef.current });
-      if (!force && msg === lastSent) return;
-      lastSent = msg;
-      ws.send(msg);
-    };
-    reportRef.current = () => report();
-    const onActivity = () => report();
-    window.addEventListener('focus', onActivity);
-    window.addEventListener('blur', onActivity);
-    document.addEventListener('visibilitychange', onActivity);
-    const heartbeat = window.setInterval(() => report(true), 30_000);
 
     // Batch invalidations so bursts of events cause one refetch per query.
     const flush = () => {
@@ -92,7 +72,6 @@ export function useLive(enabled: boolean, openTid: string | null) {
         clearTimeout(offlineTimer);
         offlineTimer = undefined;
         connected.set(true);
-        report(true);
         invalidate(['threads']);
         invalidate(['messages']);
         invalidate(['thread']);
@@ -171,11 +150,6 @@ export function useLive(enabled: boolean, openTid: string | null) {
       connected.set(true);
       window.removeEventListener('online', retryNow);
       document.removeEventListener('visibilitychange', retryNow);
-      clearInterval(heartbeat);
-      reportRef.current = () => {};
-      window.removeEventListener('focus', onActivity);
-      window.removeEventListener('blur', onActivity);
-      document.removeEventListener('visibilitychange', onActivity);
     };
   }, [enabled, qc]);
 }

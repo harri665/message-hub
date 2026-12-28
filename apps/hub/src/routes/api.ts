@@ -17,7 +17,7 @@ import {
 import { approveSendRequest, listSendRequests, rejectSendRequest, sendText } from '../outbox.js';
 import { attachmentFile } from '../attachments.js';
 import {
-  checkAddress, convertVoice, findContacts, forgetSocket, react, REACTIONS, reportActivity, setTyping, startConversation, updatePresence,
+  checkAddress, convertVoice, findContacts, react, REACTIONS, setTyping, startConversation, updatePresence,
   type ComposeService,
 } from '../actions.js';
 import { archivedSummary, listThreads, searchMessages, threadConversations, threadMessages, type SearchFilter } from '../queries.js';
@@ -110,7 +110,8 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
     }
     broadcast(ev);
   });
-  // A socket that stops reporting activity (sleeping laptop) should not keep WhatsApp marked online.
+  // Offline on WhatsApp unless I am typing there: settles it after a restart, and retries when WhatsApp couldn't be told.
+  updatePresence(wa).catch(() => {});
   setInterval(() => updatePresence(wa).catch(() => {}), 30_000).unref();
 
   app.get('/api/live', { websocket: true }, async (socket, req) => {
@@ -132,23 +133,9 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
     }
     sockets.add(socket);
     const ping = setInterval(() => socket.ping(), 30_000);
-    // The page reports whether it is in use ({type:'activity', active, tid}); WhatsApp shows this device online while it is.
-    socket.on('message', (raw) => {
-      let msg: any;
-      try {
-        msg = JSON.parse(String(raw).slice(0, 1000));
-      } catch {
-        return;
-      }
-      if (msg?.type === 'activity') {
-        const tid = typeof msg.tid === 'string' && /^[pc]\d+$/.test(msg.tid) ? msg.tid : null;
-        reportActivity(wa, socket, !!msg.active, tid).catch(() => {});
-      }
-    });
     socket.on('close', () => {
       sockets.delete(socket);
       clearInterval(ping);
-      forgetSocket(wa, socket);
     });
   });
 
