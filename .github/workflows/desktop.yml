@@ -65,7 +65,7 @@ jobs:
         run: |
           [ "$RUNNER_OS" = Windows ] && choco install ninja --no-progress -y
           curl -sSfL -o vp.zip "https://github.com/velopack/velopack/releases/download/$VELOPACK_VERSION/velopack_libc_$VELOPACK_VERSION.zip"
-          mkdir -p velopack && (cd velopack && unzip -q ../vp.zip)
+          mkdir -p velopack && (cd velopack && cmake -E tar xf ../vp.zip)
           dotnet tool install -g vpk --version "$VELOPACK_VERSION"
           tools="$HOME/.dotnet/tools"; [ "$RUNNER_OS" = Windows ] && tools="$(cygpath -w "$tools")"
           echo "$tools" >> "$GITHUB_PATH"
