@@ -9,8 +9,10 @@ Item {
     property real gap: 60  // how far above the bottom the card sits (the message box is under it)
     signal picked(string emoji)
     signal closed()
+    property var into: null  // where the next one goes instead of the message box: function(emoji)
     property var items: []
-    function open() { search.text = ""; fill(); shown = true; search.forceActiveFocus(); }
+    function openFor(f) { open(); into = f; }
+    function open() { into = null; search.text = ""; fill(); shown = true; search.forceActiveFocus(); }
     function close() { if (!shown) return; shown = false; closed(); }
     function fill() {
         const q = search.text.trim().replace(/\s+/g, "_");
@@ -25,6 +27,7 @@ Item {
     function pick(emoji, keep) {
         if (!emoji) return;
         Hub.noteEmoji(emoji);
+        if (into) { const f = into; p.close(); f(emoji); return; }
         p.picked(emoji);
         if (!keep) p.close();
     }
@@ -70,7 +73,7 @@ Item {
                     if (event.key === Qt.Key_Right && cursorPosition === length) { grid.moveCurrentIndexRight(); event.accepted = true; }
                     else if (event.key === Qt.Key_Left && !length) { grid.moveCurrentIndexLeft(); event.accepted = true; }
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; visible: !search.text; text: "Search emoji"; color: Theme.text3; font.pixelSize: 13 }
+                Text { anchors.verticalCenter: parent.verticalCenter; visible: !search.text; text: p.into ? "React with…" : "Search emoji"; color: Theme.text3; font.pixelSize: 13 }
             }
         }
         Text { anchors.centerIn: parent; visible: grid.count === 0; text: "No emoji found"; color: Theme.text2; font.pixelSize: 13 }

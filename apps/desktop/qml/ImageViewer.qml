@@ -20,6 +20,7 @@ FocusScope {
     property int index: -1
     readonly property var item: index >= 0 && index < items.length ? items[index] : null
     signal closed()
+    signal messageRequested(var id)  // show the message this photo came with
 
     readonly property real dpr: Screen.devicePixelRatio
     readonly property bool isGif: item && item.mime === "image/gif"
@@ -35,8 +36,8 @@ FocusScope {
     property real fullW: 0
     property real fullH: 0
     readonly property real aspect: natPx.height > 0 ? natPx.width / natPx.height : 1
-    readonly property real areaW: Math.max(50, width - 120)
-    readonly property real areaH: Math.max(50, height - 150)
+    readonly property real areaW: Math.max(50, width - 140)
+    readonly property real areaH: Math.max(50, stage.height - 16)
     // Zoom (1 = 100%). Until the user zooms, the photo fits the window.
     readonly property real logicalW: (fullW > 0 ? fullW : Math.max(natPx.width, 1)) / dpr
     readonly property real logicalH: logicalW / aspect
@@ -54,7 +55,7 @@ FocusScope {
         const m = Hub.messages;
         for (let i = m.count - 1; i >= 0; --i) {  // the model runs newest first
             for (const a of (m.get(i).attachments || []))
-                if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, filename: a.filename || "", mime: a.mime || "", description: a.description || "", width: a.width || 0, height: a.height || 0 });
+                if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, messageId: m.get(i).id, who: m.get(i).fromMe ? "You" : (m.get(i).senderName || Hub.current.title || ""), when: m.get(i).stamp, filename: a.filename || "", mime: a.mime || "", description: a.description || "", width: a.width || 0, height: a.height || 0 });
         }
         openItems(list, id);
     }
@@ -71,11 +72,16 @@ FocusScope {
         if (i < 0 || i >= items.length) return;
         index = i;
         resetView();
+        swap.restart();
         fullW = 0;
         fullH = 0;
         if (isGif) Hub.fetchOriginal(item.id);
         else animSource = "";
     }
+    readonly property string fileName: item ? (item.filename || item.name || "") : ""
+    function copy() { if (item) { Hub.copyImage(item.id); copied.restart(); } }
+    function save() { if (item) Hub.saveAttachment(item.id, fileName, item.mime || ""); }
+    Timer { id: copied; interval: 1600 }
     function resetView() { userZoom = 0; panX = 0; panY = 0; }
     function step(d) { show(index + d); }
     function close() {
@@ -120,11 +126,15 @@ FocusScope {
         else if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) v.zoomAt(v.zoom * 1.25, stage.width / 2, stage.height / 2);
         else if (event.key === Qt.Key_Minus) v.zoomAt(v.zoom / 1.25, stage.width / 2, stage.height / 2);
         else if (event.key === Qt.Key_0) v.resetView();
+        else if (event.key === Qt.Key_Home) v.show(0);
+        else if (event.key === Qt.Key_End) v.show(v.items.length - 1);
+        else if (event.key === Qt.Key_C && event.modifiers & Qt.ControlModifier) v.copy();
+        else if (event.key === Qt.Key_S && event.modifiers & Qt.ControlModifier) v.save();
         else event.accepted = false;
     }
 
     // Dimmed window. A click anywhere outside the photo closes the viewer.
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.9); radius: Platform.windowRadius }
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0.04, 0.04, 0.05, 0.96); radius: Platform.windowRadius }
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -139,8 +149,9 @@ FocusScope {
     // The photo.
     Item {
         id: stage
+        y: 56
         width: v.width
-        height: v.height
+        height: Math.max(80, v.height - y - foot.height)
         clip: true
 
         Item {
@@ -149,6 +160,7 @@ FocusScope {
             height: v.drawH
             x: (stage.width - width) / 2 + v.panX
             y: (stage.height - height) / 2 + v.panY
+            NumberAnimation on opacity { id: swap; from: 0.25; to: 1; duration: 160; running: false }
 
             // The small copy the chat already has, until the full-size one is there.
             Image {
@@ -236,50 +248,113 @@ FocusScope {
     onIndexChanged: fallback = false
 
     // ---- controls ----
-    component Pill: Rectangle {
-        id: pill
-        property string label
-        property string glyph
-        property bool wide: true
-        signal clicked()
-        height: 32
-        width: wide ? txt.implicitWidth + 28 : 32
-        radius: 16
-        color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.26) : Qt.rgba(1, 1, 1, 0.16)
-        Text { id: txt; anchors.centerIn: parent; text: pill.label; color: "white"; font.pixelSize: 12; font.family: Theme.boldFont; font.weight: Font.DemiBold; visible: pill.wide }
-        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
+    // Top: who sent it and when on the left, what can be done with it on the right.
+    Item {
+        width: parent.width
+        height: 56
+        DragHandler { target: null; onActiveChanged: if (active) v.Window.window.startSystemMove() }
+        Column {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, tools.x - x - 12)
+            spacing: 1
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: v.item ? (v.item.who || v.fileName) : ""
+                color: "white"
+                font.pixelSize: 13
+                font.family: Theme.boldFont
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: [v.item ? v.item.when : "", v.items.length > 1 ? (v.index + 1) + " of " + v.items.length : ""].filter(s => s).join("  ·  ")
+                color: Qt.rgba(1, 1, 1, 0.65)
+                font.pixelSize: 11
+            }
+        }
+        Row {
+            id: tools
+            x: parent.width - width - (Platform.windowControls === "windows" ? 146 : 12)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            component Tool: IconButton { width: 34; height: 34; light: true; iconSize: 17; tipRight: true }
+            Tool { icon: "minus"; label: "Zoom out (-)"; onClicked: v.zoomAt(v.zoom / 1.25, stage.width / 2, stage.height / 2) }
+            Text {
+                width: 44
+                height: 34
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: v.userZoom > 0 ? Math.round(v.zoom * 100) + "%" : "Fit"
+                color: "white"
+                font.pixelSize: 12
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: v.toggleZoom(stage.width / 2, stage.height / 2) }
+            }
+            Tool { icon: "plus"; label: "Zoom in (+)"; onClicked: v.zoomAt(v.zoom * 1.25, stage.width / 2, stage.height / 2) }
+            Item { width: 8; height: 1 }
+            Tool { icon: "chat"; label: "Show in chat"; visible: !!v.item && !!v.item.messageId; onClicked: { const id = v.item.messageId; v.close(); v.messageRequested(id); } }
+            Tool { icon: copied.running ? "check" : "copy"; label: copied.running ? "Copied" : "Copy (Ctrl+C)"; onClicked: v.copy() }
+            Tool { icon: "save"; label: "Save As… (Ctrl+S)"; onClicked: v.save() }
+            Tool { icon: "open"; label: "Open in default app"; onClicked: if (v.item) Hub.openAttachment(v.item.id, v.fileName) }
+            Tool { icon: "x"; label: "Close (Esc)"; onClicked: v.close() }
+        }
     }
 
-    // Top: the position and the actions.
-    Row {
-        id: bar
-        y: 14
-        anchors.horizontalCenter: parent.horizontalCenter
+    // Bottom: what the hub's AI saw in the photo, and the chat's other photos.
+    Column {
+        id: foot
+        anchors.bottom: parent.bottom
+        width: parent.width
+        topPadding: 8
+        bottomPadding: 12
         spacing: 8
-        Pill { label: "Open in default app"; onClicked: if (v.item) Hub.openAttachment(v.item.id, v.item.filename) }
-        Pill { label: "Save As"; onClicked: if (v.item) Hub.saveAttachment(v.item.id, v.item.filename, v.item.mime) }
-        Pill {
-            label: copied.running ? "Copied" : "Copy image"
-            onClicked: if (v.item) { Hub.copyImage(v.item.id); copied.restart(); }
-            Timer { id: copied; interval: 1600 }
+        Text {
+            visible: text.length > 0
+            x: 40
+            width: parent.width - 80
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: v.item && v.item.description ? v.item.description : ""
+            color: Qt.rgba(1, 1, 1, 0.75)
+            font.pixelSize: 12
         }
-        Pill { label: "Close"; onClicked: v.close() }
-    }
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height - 14 - height
-        width: Math.min(implicitWidth, parent.width - 60)
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
-        maximumLineCount: 3
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        // What the hub's AI saw in the photo, when it has described it.
-        readonly property string about: v.item && v.item.description ? v.item.description : ""
-        visible: text.length > 0
-        text: (v.items.length > 1 ? (v.index + 1) + " of " + v.items.length : "") + (about && v.items.length > 1 ? "\n" : "") + about
-        color: Qt.rgba(1, 1, 1, 0.7)
-        font.pixelSize: 12
+        ListView {
+            id: film
+            visible: v.items.length > 1
+            width: Math.min(contentWidth, parent.width - 40)
+            anchors.horizontalCenter: parent.horizontalCenter
+            height: 52
+            orientation: ListView.Horizontal
+            spacing: 6
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: v.items
+            currentIndex: v.index
+            onCurrentIndexChanged: Qt.callLater(() => film.positionViewAtIndex(film.currentIndex, ListView.Center))
+            // The wheel goes along the strip.
+            WheelHandler { onWheel: event => film.contentX = Math.max(0, Math.min(film.contentWidth - film.width, film.contentX - (event.angleDelta.y || event.angleDelta.x))) }
+            delegate: Item {
+                id: frame
+                required property var modelData
+                required property int index
+                readonly property bool on: v.index === index
+                width: 52
+                height: 52
+                opacity: on || frameMa.containsMouse ? 1 : 0.5
+                Behavior on opacity { NumberAnimation { duration: 120 } }
+                Rectangle { anchors.fill: parent; radius: 9; color: "transparent"; border.width: 2; border.color: frame.on ? "white" : "transparent" }
+                Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 6; color: Qt.rgba(1, 1, 1, 0.1) }
+                RoundedImage { anchors.fill: parent; anchors.margins: 4; radius: 6; source: v.shown ? "image://att/" + frame.modelData.id : ""; decodeSize: Qt.size(320, 320) }
+                MouseArea { id: frameMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: v.show(frame.index) }
+            }
+        }
     }
 
     // Side arrows.
@@ -304,14 +379,14 @@ FocusScope {
     }
     Arrow {
         x: 18
-        anchors.verticalCenter: parent.verticalCenter
+        y: stage.y + (stage.height - height) / 2
         visible: v.index > 0
         dir: -1
         onClicked: v.step(-1)
     }
     Arrow {
         x: parent.width - width - 18
-        anchors.verticalCenter: parent.verticalCenter
+        y: stage.y + (stage.height - height) / 2
         visible: v.index >= 0 && v.index < v.items.length - 1
         dir: 1
         onClicked: v.step(1)

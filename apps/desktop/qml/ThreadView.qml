@@ -19,18 +19,40 @@ Item {
     signal searchRequested()
     function toggleDetails() { if (details.shown) details.close(); else if (view.open) details.open(); }
     function openEmoji() { if (view.open) emoji.open(); }
-    function toNewest() { list.positionViewAtBeginning(); list.follow = true; Qt.callLater(list.look); }
+    function toNewest() { landed.stop(); Hub.showLatest(); list.positionViewAtBeginning(); list.follow = true; Qt.callLater(list.look); }
     readonly property real captionSpace: Platform.windowControls === "windows" ? 146 : 10
     Connections {
         target: Hub
         function onRevealRequested(row, id) {
             list.follow = false;
             list.positionViewAtIndex(row, ListView.Center);
+            // Row heights are only estimates until the rows are built, so settle on it once they are.
+            landed.key = "m" + id;
+            landed.rounds = 0;
+            landed.restart();
             view.flashId = id;
             flashTimer.restart();
         }
     }
-    Timer { id: flashTimer; interval: 2000; onTriggered: view.flashId = 0 }
+    Timer { id: flashTimer; interval: 2200; onTriggered: view.flashId = 0 }
+    Timer {
+        id: landed
+        property string key
+        property int rounds: 0
+        interval: 60
+        onTriggered: {
+            if (list.moving) return;
+            for (let i = 0; i < list.count; ++i)
+                if (Hub.messages.get(i).key === key) { list.positionViewAtIndex(i, ListView.Center); break; }
+            if (++rounds < 4) restart();
+        }
+    }
+
+    // Stepping through the search results, while the one on screen came from the search.
+    property int resultIndex: -1
+    property int resultCount: 0
+    signal resultStep(int d)
+    signal resultsDone()
 
     function focusComposer() { composer.focusInput(); }
     function devSchedule(text) { composer.scheduleRequested(text, composer.conversationId, 0); }  // for `--dev schedule-ui`
@@ -71,13 +93,26 @@ Item {
         z: 2
         DragHandler { target: null; onActiveChanged: if (active) view.window.startSystemMove() }
         TapHandler { onDoubleTapped: view.window.visibility === Window.Maximized ? view.window.showNormal() : view.window.showMaximized() }
+        // The chat's picture and name open its details.
+        Avatar {
+            x: heading.x - width - 10
+            anchors.verticalCenter: parent.verticalCenter
+            size: 30
+            visible: view.open
+            name: Hub.current.title ?? ""
+            photo: Hub.current.avatar ? "image://att/avatar/" + Hub.currentTid + "?v=" + Hub.current.avatar : ""
+            TapHandler { onTapped: view.toggleDetails() }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        }
         Column {
             id: heading
+            TapHandler { onTapped: view.toggleDetails() }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
             // In the middle, or as far left of it as the buttons on the right ask for.
             readonly property real reserve: view.captionSpace + 72
-            readonly property real maxW: Math.max(60, bar.width - reserve - 24)
+            readonly property real maxW: Math.max(60, bar.width - reserve - 64)
             anchors.centerIn: parent
-            anchors.horizontalCenterOffset: -Math.max(0, width / 2 + reserve + 6 - bar.width / 2)
+            anchors.horizontalCenterOffset: 20 - Math.max(0, width / 2 + 20 + reserve + 6 - bar.width / 2)
             visible: view.open
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -116,17 +151,12 @@ Item {
             visible: view.open
             Repeater {
                 model: [{ icon: "search", name: "Search in this conversation" }, { icon: "info", name: "Details" }]
-                delegate: Rectangle {
-                    id: act
+                delegate: IconButton {
                     required property var modelData
-                    width: 30
-                    height: 30
-                    radius: 8
-                    color: actMa.containsMouse ? Theme.ctrl : "transparent"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData.name
-                    Glyph { anchors.centerIn: parent; name: act.modelData.icon; width: 16; height: 16; stroke: 1.5; color: actMa.containsMouse ? Theme.text : Theme.text2 }
-                    MouseArea { id: actMa; anchors.fill: parent; hoverEnabled: true; onClicked: act.modelData.icon === "info" ? view.toggleDetails() : view.searchRequested() }
+                    icon: modelData.icon
+                    label: modelData.name
+                    tipRight: true
+                    onClicked: icon === "info" ? view.toggleDetails() : view.searchRequested()
                 }
             }
         }
@@ -243,10 +273,17 @@ Item {
             const top = indexAt(width / 2, contentY + 2);
             if (top >= count - 12) Hub.loadOlder();
         }
+        // The same towards the newest messages, when the view opened at an old one.
+        function maybeLoadNewer() {
+            if (!Hub.detached || count === 0) return;
+            const bottom = indexAt(width / 2, contentY + height - 2);
+            if (bottom < 12) Hub.loadNewer();
+        }
         // True while the view is at the newest messages (updated when the user stops scrolling).
         property bool follow: true
-        onMovementEnded: follow = atYBeginning
-        onContentYChanged: { maybeLoadOlder(); look(); }
+        onMovementEnded: follow = atYBeginning && !Hub.detached
+        onContentYChanged: { maybeLoadOlder(); maybeLoadNewer(); look(); }
+        onMovementStarted: landed.stop()
         onCountChanged: { Qt.callLater(maybeLoadOlder); Qt.callLater(look); }
         // The message box growing or shrinking must not hide the newest message.
         onHeightChanged: { if (follow) Qt.callLater(positionViewAtBeginning); Qt.callLater(look); }
@@ -263,7 +300,8 @@ Item {
             const bottom = indexAt(width / 2, contentY + height - 40);
             const top = indexAt(width / 2, contentY + 2);
             topRow = top < 0 ? count - 1 : top;
-            far = !atYBeginning && bottom > 2;
+            far = Hub.detached || (!atYBeginning && bottom > 2);
+            if (Hub.detached) { missed = 0; return; }
             let n = 0;
             for (let i = 0; i < count; ++i) {
                 const m = Hub.messages.get(i);
@@ -287,10 +325,13 @@ Item {
             group: view.group
             flashId: view.flashId
             onImageRequested: id => view.imageRequested(id)
+            onEmojiRequested: id => emoji.openFor(e => Hub.react(id, e))
             onReplyRequested: (id, name, body) => { view.replyTo = { id: id, name: name, body: body }; composer.focusInput(); }
             onMenuRequested: (item, x, y, entries, reactions) => {
                 const p = item.mapToItem(view.menu, x, y);
-                view.menu.open(p.x, p.y, entries, reactions);
+                const box = item.menuBox ? item.menuBox() : null;
+                if (box) { const top = item.mapToItem(view.menu, 0, box.y).y; view.menu.open(p.x, p.y, entries, reactions, { top: top, bottom: top + box.height }); }
+                else view.menu.open(p.x, p.y, entries, reactions);
             }
         }
     }
@@ -301,7 +342,7 @@ Item {
         y: list.y + 10
         icon: "up"
         strong: true
-        shown: view.open && Hub.newCount > 0 && !list.newSeen && (Hub.newRow >= 0 ? list.topRow < Hub.newRow : Hub.hasOlder && Hub.newCount >= 55)
+        shown: view.open && !stepper.visible && !Hub.detached && Hub.newCount > 0 && !list.newSeen && (Hub.newRow >= 0 ? list.topRow < Hub.newRow : Hub.hasOlder && Hub.newCount >= 55)
         label: Hub.newCount + " unread"
         onClicked: { list.newSeen = true; Hub.jumpToNew(); }
     }
@@ -312,6 +353,42 @@ Item {
         strong: list.missed > 0
         label: list.missed === 1 ? "1 new message" : list.missed > 1 ? list.missed + " new messages" : "Jump to latest"
         onClicked: view.toNewest()
+    }
+    // Which search result this is, with the way to the next ones.
+    Rectangle {
+        id: stepper
+        visible: view.open && view.resultIndex >= 0
+        anchors.horizontalCenter: list.horizontalCenter
+        y: list.y + 10
+        z: 3
+        width: stepRow.width + 12
+        height: 36
+        radius: 18
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.border
+        MouseArea { anchors.fill: parent }
+        Row {
+            id: stepRow
+            x: 6
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            component Step: IconButton { width: 28; height: 28; radius: 14; iconSize: 14; stroke: 1.8 }
+            Step { icon: "back"; label: "Newer result (Shift+F3)"; enabled: view.resultIndex > 0; onClicked: view.resultStep(-1) }
+            Text {
+                height: 28
+                leftPadding: 4
+                rightPadding: 4
+                verticalAlignment: Text.AlignVCenter
+                text: "Result " + (view.resultIndex + 1) + " of " + view.resultCount + (Hub.moreResults ? "+" : "")
+                color: Theme.text
+                font.pixelSize: 12
+                font.family: Theme.boldFont
+                font.weight: Font.DemiBold
+            }
+            Step { icon: "back"; rotated: true; label: "Older result (F3)"; enabled: view.resultIndex < view.resultCount - 1 || Hub.moreResults; onClicked: view.resultStep(1) }
+            Step { icon: "x"; label: "End search"; iconSize: 12; onClicked: view.resultsDone() }
+        }
     }
 
     DropArea {

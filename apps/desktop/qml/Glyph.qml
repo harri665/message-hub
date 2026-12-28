@@ -158,6 +158,64 @@ Canvas {
             ctx.closePath();
             ctx.stroke();
             break;
+        case "x":
+            ctx.moveTo(w * 0.22, h * 0.22); ctx.lineTo(w * 0.78, h * 0.78);
+            ctx.moveTo(w * 0.78, h * 0.22); ctx.lineTo(w * 0.22, h * 0.78);
+            ctx.stroke();
+            break;
+        case "minus":
+            ctx.moveTo(w * 0.2, h / 2); ctx.lineTo(w * 0.8, h / 2);
+            ctx.stroke();
+            break;
+        case "more":
+            for (const x of [0.2, 0.5, 0.8]) { ctx.beginPath(); ctx.arc(w * x, h / 2, w * 0.085, 0, Math.PI * 2); ctx.fill(); }
+            break;
+        case "copy":  // two sheets
+            ctx.rect(w * 0.36, h * 0.36, w * 0.5, h * 0.5);
+            ctx.moveTo(w * 0.36, h * 0.64); ctx.lineTo(w * 0.14, h * 0.64); ctx.lineTo(w * 0.14, h * 0.14);
+            ctx.lineTo(w * 0.64, h * 0.14); ctx.lineTo(w * 0.64, h * 0.36);
+            ctx.stroke();
+            break;
+        case "link":  // two joined links
+            ctx.moveTo(w * 0.42, h * 0.3); ctx.lineTo(w * 0.52, h * 0.2);
+            ctx.arc(w * 0.66, h * 0.34, w * 0.2, Math.PI * 1.25, Math.PI * 0.25);
+            ctx.lineTo(w * 0.7, h * 0.58);
+            ctx.moveTo(w * 0.58, h * 0.7); ctx.lineTo(w * 0.48, h * 0.8);
+            ctx.arc(w * 0.34, h * 0.66, w * 0.2, Math.PI * 0.25, Math.PI * 1.25);
+            ctx.lineTo(w * 0.3, h * 0.42);
+            ctx.moveTo(w * 0.4, h * 0.6); ctx.lineTo(w * 0.6, h * 0.4);
+            ctx.stroke();
+            break;
+        case "open":  // an arrow leaving a box
+            ctx.moveTo(w * 0.44, h * 0.2); ctx.lineTo(w * 0.16, h * 0.2); ctx.lineTo(w * 0.16, h * 0.84);
+            ctx.lineTo(w * 0.8, h * 0.84); ctx.lineTo(w * 0.8, h * 0.56);
+            ctx.moveTo(w * 0.6, h * 0.14); ctx.lineTo(w * 0.86, h * 0.14); ctx.lineTo(w * 0.86, h * 0.4);
+            ctx.moveTo(w * 0.86, h * 0.14); ctx.lineTo(w * 0.46, h * 0.54);
+            ctx.stroke();
+            break;
+        case "save":  // an arrow into a tray
+            ctx.moveTo(w * 0.5, h * 0.12); ctx.lineTo(w * 0.5, h * 0.6);
+            ctx.moveTo(w * 0.3, h * 0.42); ctx.lineTo(w * 0.5, h * 0.62); ctx.lineTo(w * 0.7, h * 0.42);
+            ctx.moveTo(w * 0.14, h * 0.62); ctx.lineTo(w * 0.14, h * 0.86); ctx.lineTo(w * 0.86, h * 0.86); ctx.lineTo(w * 0.86, h * 0.62);
+            ctx.stroke();
+            break;
+        case "chat":  // a speech bubble
+            ctx.moveTo(w * 0.3, h * 0.72); ctx.lineTo(w * 0.24, h * 0.9); ctx.lineTo(w * 0.48, h * 0.74);
+            ctx.bezierCurveTo(w * 1.02, h * 0.76, w * 1.02, h * 0.12, w * 0.5, h * 0.12);
+            ctx.bezierCurveTo(w * 0.02, h * 0.12, w * -0.02, h * 0.56, w * 0.3, h * 0.72);
+            ctx.stroke();
+            break;
+        case "unread":
+            ctx.arc(w / 2, h / 2, w * 0.24, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        case "bell":
+            ctx.moveTo(w * 0.14, h * 0.72); ctx.lineTo(w * 0.86, h * 0.72); ctx.lineTo(w * 0.75, h * 0.56); ctx.lineTo(w * 0.75, h * 0.42);
+            ctx.bezierCurveTo(w * 0.75, h * 0.04, w * 0.25, h * 0.04, w * 0.25, h * 0.42);
+            ctx.lineTo(w * 0.25, h * 0.56); ctx.closePath();
+            ctx.moveTo(w * 0.4, h * 0.84); ctx.quadraticCurveTo(w * 0.5, h * 0.94, w * 0.6, h * 0.84);
+            ctx.stroke();
+            break;
         case "clock":
             ctx.arc(w / 2, h / 2, w * 0.42, 0, Math.PI * 2);
             ctx.moveTo(w * 0.5, h * 0.26); ctx.lineTo(w * 0.5, h * 0.5); ctx.lineTo(w * 0.67, h * 0.6);

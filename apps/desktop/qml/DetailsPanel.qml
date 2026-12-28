@@ -52,7 +52,7 @@ Item {
         x: p.shown ? 0 : width
         Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         color: Theme.base
-        MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
+        MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: wheel => wheel.accepted = true }
         Rectangle { width: 1; height: parent.height; color: Theme.sep }
 
         Text { x: 16; y: 18; text: "Details"; color: Theme.text; font.family: Theme.boldFont; font.weight: Font.DemiBold; font.pixelSize: 14 }
@@ -82,10 +82,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     size: 72
                     photo: p.t.avatar ? "image://att/avatar/" + p.tid + "?v=" + p.t.avatar : ""
-                    initials: {
-                        const w = String(p.t.title ?? "").replace(/[^\p{L}\p{N}\s]/gu, "").trim().split(/\s+/);
-                        return w[0] && w[0][0].toUpperCase() !== w[0][0].toLowerCase() ? String(w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase() : "#";
-                    }
+                    name: p.t.title ?? ""
                 }
                 Text {
                     width: parent.width
@@ -227,7 +224,7 @@ Item {
                                 color: whenMa.containsMouse ? Theme.accent : Theme.text2
                                 font.pixelSize: 11
                                 font.underline: whenMa.containsMouse
-                                MouseArea { id: whenMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.messageRequested(shared.modelData.messageId) }
+                                MouseArea { id: whenMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { p.close(); p.messageRequested(shared.modelData.messageId); } }
                             }
                         }
                     }

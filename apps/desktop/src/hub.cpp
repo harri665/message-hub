@@ -182,12 +182,11 @@ Hub::Hub()
     : m_threadModel({"tid", "title", "initials", "photo", "time", "preview", "unread", "service", "isGroup", "muted", "pinned",
                      "lastPinned", "typing", "draft", "notSent"},
                     "tid"),
-      m_resultModel({"key", "tid", "title", "initials", "photo", "time", "preview", "unread", "service", "isGroup", "muted", "pinned",
-                     "lastPinned", "typing", "draft", "notSent"},
+      m_resultModel({"key", "messageId", "tid", "title", "initials", "photo", "time", "who", "snippet", "service"},
                     "key"),
       m_messageModel({"key", "id", "fromMe", "kind", "html", "body", "jumbo", "time", "service", "senderName", "showName",
                       "separator", "tail", "statusText", "failed", "pending", "attachments", "reactions", "replyName",
-                      "replyBody", "replyId", "newLabel", "unsent", "edited", "network"},
+                      "replyBody", "replyId", "newLabel", "unsent", "edited", "network", "stamp"},
                      "key"),
       m_scheduledModel({"key", "id", "text", "status", "error", "service", "sendMs", "retrying"}, "key") {
     m_nam.setTransferTimeout(60000);
@@ -660,32 +659,72 @@ void Hub::setFilter(const QString &f) {
     emit filterChanged();
     aiFilterChanged();
     rebuildThreadModel();
-    if (f.trimmed().size() >= 2) m_searchTimer.start();
-    else {
+    if (f.trimmed().size() >= 2) {
+        setSearchState(true, false);
+        m_searchTimer.start();
+    } else {
         m_searchTimer.stop();
         m_resultModel.setRows({});
+        setSearchState(false, false);
     }
 }
 
-void Hub::search(const QString &q) {
+void Hub::setSearchState(bool busy, bool more) {
+    if (busy == m_searchBusy && more == m_moreResults) return;
+    m_searchBusy = busy;
+    m_moreResults = more;
+    emit searchChanged();
+}
+
+void Hub::loadMoreResults() {
+    if (!m_searchBusy && m_moreResults) search(m_filter, m_resultModel.rowCount());
+}
+
+void Hub::search(const QString &q, int offset) {
+    constexpr int kResults = 50;
     const QString query = q.trimmed();
     if (query.size() < 2) return;
+    setSearchState(true, m_moreResults);
     QUrlQuery qs;
     qs.addQueryItem("q", query);
-    handle(call("GET", "/api/search?" + qs.toString(QUrl::FullyEncoded)), [this, query](const QJsonDocument &doc) {
+    qs.addQueryItem("limit", QString::number(kResults));
+    qs.addQueryItem("offset", QString::number(offset));
+    handle(call("GET", "/api/search?" + qs.toString(QUrl::FullyEncoded)), [this, query, offset](const QJsonDocument &doc) {
         if (m_filter.trimmed() != query) return;  // a newer search is on its way
-        QList<QVariantMap> rows;
-        for (const auto &m : toRows(doc)) {
-            QString who = m.value("from_me").toBool() ? QStringLiteral("You") : m.value("sender_name").toString();
-            rows << QVariantMap{{"key", "r" + m.value("id").toString()},
-                                {"tid", m.value("tid")},
-                                {"title", m.value("thread_title").toString().isEmpty() ? who : m.value("thread_title")},
-                                {"initials", QString()}, {"photo", QString()}, {"unread", 0}, {"service", QString()}, {"isGroup", false}, {"muted", false},
-                                {"pinned", false}, {"lastPinned", false}, {"typing", false}, {"draft", QString()}, {"notSent", QString()},
+        QHash<QString, QString> photos;
+        for (const auto *list : {&m_allThreads, &m_archivedThreads})
+            for (const auto &t : *list) photos.insert(t.value("tid").toString(), t.value("avatar").toString());
+        QList<QVariantMap> rows = offset ? m_resultModel.rows() : QList<QVariantMap>{};
+        QSet<QString> have;
+        for (const auto &r : std::as_const(rows)) have.insert(r.value("key").toString());
+        const QList<QVariantMap> found = toRows(doc);
+        for (const auto &m : found) {
+            const QString key = "r" + m.value("id").toString();
+            if (have.contains(key)) continue;  // a new message moved the pages along
+            const QString tid = m.value("tid").toString();
+            const QString who = m.value("from_me").toBool() ? QStringLiteral("You") : m.value("sender_name").toString();
+            const QString title = m.value("thread_title").toString().isEmpty() ? who : m.value("thread_title").toString();
+            // The hub marks the words it found with U+27E6 and U+27E7. Start close to the first, so it is in view.
+            QString text = m.value("snippet").toString().isEmpty() ? m.value("body").toString() : m.value("snippet").toString();
+            text = oneLine(text.remove(QChar(0xFFFC)), 400);
+            const int hit = int(text.indexOf(QChar(0x27E6)));
+            if (hit > 40) {
+                const int cut = int(text.indexOf(' ', hit - 28));
+                text = QChar(0x2026) + text.mid(cut >= 0 && cut < hit ? cut + 1 : hit);
+            }
+            if (text.isEmpty()) text = m.value("attachments").toList().isEmpty() ? QStringLiteral("Message") : QStringLiteral("Attachment");
+            rows << QVariantMap{{"key", key}, {"messageId", m.value("id")}, {"tid", tid}, {"title", title},
+                                {"initials", initialsOf(title)}, {"photo", photos.value(tid)},
                                 {"time", listTime(parseTime(m.value("sent_at")))},
-                                {"preview", (who.isEmpty() ? QString() : who.section(' ', 0, 0) + ": ") + oneLine(m.value("body").toString())}};
+                                {"who", who == title ? QString() : who.section(' ', 0, 0)}, {"snippet", text},
+                                {"service", m.value("service")}};
         }
         m_resultModel.setRows(rows);
+        setSearchState(false, found.size() >= kResults);
+    }, [this, query](int, const QString &e) {
+        if (m_filter.trimmed() != query) return;
+        setSearchState(false, false);
+        setError(e);
     });
 }
 
@@ -702,8 +741,10 @@ void Hub::openThread(const QString &tid) {
     m_tid = tid;
     m_msgs.clear();
     m_pending = m_stash.take(tid);
-    m_fresh = false;
     m_revealId = 0;
+    m_latest.clear();
+    m_loadingAround = m_loadingNewer = false;
+    setDetached(false);
     int unread = 0;
     for (const auto &t : std::as_const(m_showArchived ? m_archivedThreads : m_allThreads))
         if (t.value("tid") == tid) unread = t.value("unread").toInt();
@@ -748,7 +789,10 @@ void Hub::closeThread() {
     m_tid.clear();
     m_detail.clear();
     m_msgs.clear();
+    m_latest.clear();
     m_revealId = 0;
+    m_loadingAround = m_loadingNewer = false;
+    setDetached(false);
     resetNew(0);
     m_hasOlder = false;
     m_loadingOlder = false;
@@ -773,7 +817,8 @@ void Hub::saveThreadCache(const QString &tid) {
     QSaveFile f(cacheFile("t/" + tid + ".json"));
     if (!f.open(QIODevice::WriteOnly)) return;
     QJsonArray msgs;
-    for (int i = 0; i < m_msgs.size() && i < kPage; ++i) msgs << QJsonObject::fromVariantMap(m_msgs.at(i));
+    const auto &newest = m_detached ? m_latest : m_msgs;
+    for (int i = 0; i < newest.size() && i < kPage; ++i) msgs << QJsonObject::fromVariantMap(newest.at(i));
     f.write(QJsonDocument(QJsonObject{{"detail", QJsonObject::fromVariantMap(m_detail)}, {"messages", msgs}})
                 .toJson(QJsonDocument::Compact));
     f.commit();
@@ -787,6 +832,18 @@ void Hub::refreshCurrent() {
         if (gen != m_generation) return;
         QList<QVariantMap> page = toRows(doc);
         std::reverse(page.begin(), page.end());  // newest first
+        if (m_detached) {
+            // Far from the newest messages: keep them for the way back, unless the two have met.
+            const QVariant edge = m_msgs.isEmpty() ? QVariant() : m_msgs.first().value("id");
+            if (std::none_of(page.cbegin(), page.cend(), [&edge](const QVariantMap &m) { return m.value("id") == edge; })) {
+                m_latest = page;
+                m_newFresh = true;
+                saveThreadCache(tid);
+                refreshWindow();
+                return;
+            }
+            setDetached(false);
+        }
         const bool first = m_msgs.isEmpty() || m_msgs.size() < kPage;
         // Keep older messages that were loaded by scrolling up.
         QSet<qint64> ids;
@@ -820,7 +877,6 @@ void Hub::refreshCurrent() {
             if (landed) m_pending.removeAt(i);
         }
         m_newFresh = true;
-        m_fresh = true;
         findNew();
         applyMessages();
         saveThreadCache(tid);
@@ -833,7 +889,7 @@ void Hub::loadOlder() {
     emit olderChanged();
     const int gen = m_generation;
     QUrlQuery qs;
-    const int limit = m_revealId || m_wantNew ? 200 : kPage;  // bigger steps when looking for a message further back
+    const int limit = m_wantNew ? 200 : kPage;  // bigger steps when looking for the first unread message
     qs.addQueryItem("limit", QString::number(limit));
     qs.addQueryItem("before", m_msgs.last().value("sent_at").toString());
     handle(call("GET", "/api/threads/" + m_tid + "/messages?" + qs.toString(QUrl::FullyEncoded)), [this, gen, limit](const QJsonDocument &doc) {
@@ -861,7 +917,8 @@ void Hub::applyMessages() {
     const bool group = m_detail.value("isGroup").toBool();
     QList<QVariantMap> all;
     all.reserve(m_pending.size() + m_msgs.size());
-    for (const auto &p : std::as_const(m_pending)) all << p;
+    if (!m_detached)
+        for (const auto &p : std::as_const(m_pending)) all << p;
     for (const auto &m : std::as_const(m_msgs)) all << m;
 
     QList<QVariantMap> rows;
@@ -882,7 +939,7 @@ void Hub::applyMessages() {
         return a.date() != b.date() || b.secsTo(a) > 3600;
     };
 
-    bool statusShown = false;
+    bool statusShown = m_detached;  // the status goes under the newest message, which isn't here then
     for (int i = 0; i < all.size(); ++i) {
         const QVariantMap &m = all.at(i);
         const bool pending = m.contains("localKey");
@@ -921,6 +978,7 @@ void Hub::applyMessages() {
             {"body", body},
             {"jumbo", jumboEmoji(body.trimmed()) && m.value("attachments").toList().isEmpty() && m.value("reply_to_body").isNull()},
             {"time", clockText(times.at(i))},
+            {"stamp", times.at(i).isValid() ? separatorText(times.at(i)) : QString()},
             {"service", m.value("service").toString().isEmpty() ? QStringLiteral("imessage") : m.value("service").toString()},
             {"senderName", m.value("sender_name").toString()},
             {"showName", group && !fromMe && !joinsOlder},
@@ -1056,7 +1114,7 @@ QString Hub::inHubZone(qint64 whenMs) const {
     return QLocale().toString(d.date(), QStringLiteral("ddd, MMM d")) + QStringLiteral(" at ") + clockText(d);
 }
 
-// Scroll target: wait for the message to be loaded (paging back through older messages), then tell the view its row.
+// Scroll target: a message that isn't loaded is fetched with the ones around it, however old it is.
 void Hub::revealMessage(qint64 id) {
     m_revealId = id;
     tryReveal();
@@ -1072,9 +1130,114 @@ void Hub::tryReveal() {
             emit revealRequested(i, id);
             return;
         }
-    if (!m_fresh) return;  // just opened: the newest page is on its way
-    if (m_hasOlder && !m_loadingOlder) loadOlder();
-    else if (!m_hasOlder && !m_loadingOlder) m_revealId = 0;  // not in this conversation any more
+    if (!m_loadingAround) loadAround(m_revealId);
+}
+
+void Hub::setDetached(bool on) {
+    if (!on) m_anchorId = 0;
+    if (on == m_detached) return;
+    m_detached = on;
+    emit detachedChanged();
+}
+
+void Hub::loadAround(qint64 id) {
+    if (m_tid.isEmpty() || id <= 0) { m_revealId = 0; return; }
+    constexpr int kAround = 80;
+    m_loadingAround = true;
+    const int gen = m_generation;
+    handle(call("GET", QStringLiteral("/api/threads/%1/messages?around=%2&limit=%3").arg(m_tid).arg(id).arg(kAround)), [this, gen, id](const QJsonDocument &doc) {
+        if (gen != m_generation) return;
+        m_loadingAround = false;
+        if (m_revealId != id) {  // found meanwhile, or another one is wanted by now
+            if (m_revealId) tryReveal();
+            return;
+        }
+        QList<QVariantMap> page = toRows(doc);
+        std::reverse(page.begin(), page.end());  // newest first
+        auto indexOf = [](const QList<QVariantMap> &list, qint64 want) {
+            for (int i = 0; i < list.size(); ++i)
+                if (list.at(i).value("id").toLongLong() == want) return i;
+            return -1;
+        };
+        const int at = indexOf(page, id);
+        if (at < 0) {
+            m_revealId = 0;
+            emit notice(QStringLiteral("That message is no longer in this conversation"), false);
+            return;
+        }
+        const bool older = page.size() - 1 - at >= kAround / 2, newer = at + 1 >= kAround / 2;
+        if (!m_detached) m_latest = m_msgs;
+        // Where the page reaches the newest messages, the two are one run; otherwise there is a gap between them.
+        const qint64 top = page.first().value("id").toLongLong();
+        const int joint = indexOf(m_latest, top);
+        if (joint >= 0) {
+            m_msgs = m_latest.mid(0, joint) + page;
+            setDetached(false);
+        } else {
+            m_msgs = page;
+            setDetached(newer);
+            m_anchorId = id;
+        }
+        m_hasOlder = older;
+        m_loadingOlder = false;
+        emit olderChanged();
+        if (!m_detached) findNew();
+        applyMessages();
+    }, [this, gen](int, const QString &e) {
+        if (gen != m_generation) return;
+        m_loadingAround = false;
+        m_revealId = 0;
+        setError(e);
+    });
+}
+
+void Hub::loadNewer() {
+    if (!m_detached || m_loadingNewer || m_loadingAround || m_msgs.isEmpty()) return;
+    m_loadingNewer = true;
+    const int gen = m_generation;
+    const QVariant edge = m_msgs.first().value("id");
+    QUrlQuery qs;
+    qs.addQueryItem("limit", QString::number(kPage));
+    qs.addQueryItem("after", m_msgs.first().value("sent_at").toString());
+    handle(call("GET", "/api/threads/" + m_tid + "/messages?" + qs.toString(QUrl::FullyEncoded)), [this, gen, edge](const QJsonDocument &doc) {
+        if (gen != m_generation) return;
+        m_loadingNewer = false;
+        if (!m_detached || m_msgs.isEmpty() || m_msgs.first().value("id") != edge) return;  // moved elsewhere meanwhile
+        QList<QVariantMap> page = toRows(doc);
+        std::reverse(page.begin(), page.end());
+        const bool end = page.size() < kPage;
+        m_msgs = page + m_msgs;
+        if (end) { setDetached(false); findNew(); }
+        applyMessages();
+        if (end) refreshCurrent();
+    }, [this, gen](int, const QString &) { if (gen == m_generation) m_loadingNewer = false; });
+}
+
+void Hub::showLatest() {
+    if (!m_detached) return;
+    m_revealId = 0;
+    m_msgs = m_latest;
+    m_latest.clear();
+    m_hasOlder = m_msgs.size() >= kPage;
+    setDetached(false);
+    emit olderChanged();
+    findNew();
+    applyMessages();
+    refreshCurrent();
+}
+
+// While detached: new reactions, edits and removals of the messages on screen.
+void Hub::refreshWindow() {
+    if (!m_detached || !m_anchorId) return;
+    const int gen = m_generation;
+    handle(call("GET", QStringLiteral("/api/threads/%1/messages?around=%2&limit=200").arg(m_tid).arg(m_anchorId)), [this, gen](const QJsonDocument &doc) {
+        if (gen != m_generation || !m_detached) return;
+        QHash<qint64, QVariantMap> fresh;
+        for (const auto &m : toRows(doc)) fresh.insert(m.value("id").toLongLong(), m);
+        for (auto &m : m_msgs)
+            if (const auto it = fresh.constFind(m.value("id").toLongLong()); it != fresh.cend()) m = *it;
+        applyMessages();
+    });
 }
 
 void Hub::setWindowActive(bool a) {
@@ -1121,6 +1284,7 @@ qint64 Hub::newestId() const {
 void Hub::send(const QString &textIn, int conversationId, int replyToId) {
     const QString text = textIn.trimmed();
     if (text.isEmpty() || m_tid.isEmpty()) return;
+    showLatest();
     static int counter = 0;
     QVariantMap p{{"localKey", "p" + QString::number(QDateTime::currentMSecsSinceEpoch()) + '-' + QString::number(++counter)}, {"from_me", true}, {"kind", "text"}, {"body", text},
                   {"sent_at", isoNow()}, {"state", "sending"}, {"service", serviceFor(m_detail, conversationId)},
@@ -1235,6 +1399,7 @@ void Hub::uploadFile(const QString &path, int conversationId, const QString &cap
     static int counter = 0;
     const QFileInfo fi(path);
     if (!fi.isReadable()) { setError("Could not read " + fi.fileName()); return; }
+    showLatest();
 
     const QString key = "f" + QString::number(QDateTime::currentMSecsSinceEpoch()) + '-' + QString::number(++counter);
     const QString label = voice ? QString::fromUtf8("\U0001F3A4 Voice message") : QString::fromUtf8("\U0001F4CE ") + fi.fileName();
@@ -1482,6 +1647,7 @@ QStringList Hub::reactionChoices(const QString &service) const {
 
 void Hub::react(qint64 id, const QString &emoji) {
     // Show it at once; the hub's answer settles it (an error puts the real reactions back).
+    if (m_detached) m_anchorId = id;
     for (auto &m : m_msgs) {
         if (m.value("id").toLongLong() != id) continue;
         QVariantList list;

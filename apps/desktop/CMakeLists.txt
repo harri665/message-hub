@@ -81,6 +81,9 @@ qt_add_qml_module(message-hub
     qml/DetailsPanel.qml
     qml/EmojiPicker.qml
     qml/JumpPill.qml
+    qml/Tip.qml
+    qml/IconButton.qml
+    qml/SearchResult.qml
     qml/AiResults.qml
     qml/ScrollThumb.qml
     qml/ResizeEdges.qml

@@ -117,6 +117,7 @@ void Hub::findNew() {
 }
 
 void Hub::jumpToNew() {
+    showLatest();
     m_wantNew = m_newCount > 0 && !m_newId;
     if (m_newId) revealMessage(m_newId);
     else if (m_wantNew) loadOlder();

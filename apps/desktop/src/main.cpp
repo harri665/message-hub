@@ -252,7 +252,14 @@ void App::dev(const QString &cmd) {
         const auto keys = QKeySequence::fromString(arg);
         for (int i = 0; i < keys.count(); ++i)
             for (auto type : {QEvent::KeyPress, QEvent::KeyRelease})
-                QCoreApplication::postEvent(w, new QKeyEvent(type, keys[i].key(), keys[i].keyboardModifiers()));
+                QCoreApplication::postEvent(w, new QKeyEvent(type, keys[i].key(), keys[i].keyboardModifiers(),
+                    keys[i].keyboardModifiers() == Qt::NoModifier && keys[i].key() < 0x80 ? QString(QChar(int(keys[i].key()))).toLower() : QString()));
+    }
+    else if (verb == "wheel" && w) {  // wheel <x> <y> <angle>: one turn of the mouse wheel (120 is a notch, up)
+        const QPointF p(arg.section(' ', 0, 0).toDouble(), arg.section(' ', 1, 1).toDouble());
+        QWheelEvent e(p, w->mapToGlobal(p), {}, {0, arg.section(' ', 2, 2).toInt()}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        e.setTimestamp(quint64(QDateTime::currentMSecsSinceEpoch()));
+        QCoreApplication::sendEvent(w, &e);
     }
     else if (verb == "mouse" && w) {
         const QString what = arg.section(' ', 0, 0);

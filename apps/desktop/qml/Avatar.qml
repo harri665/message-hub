@@ -5,7 +5,11 @@ import MessageHub
 // Messages.app uses.
 Rectangle {
     id: a
-    property string initials: "#"
+    property string name  // initials come from this unless they are given
+    property string initials: {
+        const w = name.replace(/[^\p{L}\p{N}\s]/gu, "").trim().split(/\s+/);
+        return w[0] && w[0][0].toUpperCase() !== w[0][0].toLowerCase() ? String(w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase() : "#";
+    }
     property int size: 40
     property string photo  // image URL; empty for none
     width: size

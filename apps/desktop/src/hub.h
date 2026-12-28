@@ -39,6 +39,10 @@ class Hub : public QObject {
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(bool hasOlder READ hasOlder NOTIFY olderChanged)
     Q_PROPERTY(bool loadingOlder READ loadingOlder NOTIFY olderChanged)
+    // The view shows messages around an old one (a search result), with newer ones not loaded in between.
+    Q_PROPERTY(bool detached READ detached NOTIFY detachedChanged)
+    Q_PROPERTY(bool searchBusy READ searchBusy NOTIFY searchChanged)
+    Q_PROPERTY(bool moreResults READ moreResults NOTIFY searchChanged)
     Q_PROPERTY(int unreadTotal READ unreadTotal NOTIFY unreadTotalChanged)
     Q_PROPERTY(bool showArchived READ showArchived NOTIFY archivedChanged)
     Q_PROPERTY(int archivedCount READ archivedCount NOTIFY archivedChanged)
@@ -78,6 +82,9 @@ public:
     QVariantMap current() const { return m_detail; }
     bool hasOlder() const { return m_hasOlder; }
     bool loadingOlder() const { return m_loadingOlder; }
+    bool detached() const { return m_detached; }
+    bool searchBusy() const { return m_searchBusy; }
+    bool moreResults() const { return m_moreResults; }
     int unreadTotal() const { return m_unreadTotal; }
     bool showArchived() const { return m_showArchived; }
     int archivedCount() const { return m_archivedCount; }
@@ -91,6 +98,9 @@ public:
     Q_INVOKABLE void openThread(const QString &tid);
     Q_INVOKABLE void closeThread();
     Q_INVOKABLE void loadOlder();
+    Q_INVOKABLE void loadNewer();   // while detached: the next page towards the newest message
+    Q_INVOKABLE void showLatest();  // back from an old message to the newest page
+    Q_INVOKABLE void loadMoreResults();
     Q_INVOKABLE void send(const QString &text, int conversationId, int replyToId);
     Q_INVOKABLE void retry(const QString &localKey);
     // The system's file picker; the chosen files come back through filesChosen() (the composer stages them).
@@ -306,7 +316,6 @@ private:
     qint64 m_newId = 0;
     bool m_newFresh = false;  // the newest page has come from the hub, so counting back from the end is right
     bool m_wantNew = false;
-    bool m_fresh = false;     // the open chat has its newest page from the hub, not only the cached one
     bool m_enterSends = true;
     QSize m_windowSize{1000, 700};
     bool m_windowMaximized = false;
@@ -336,6 +345,8 @@ signals:
     void filterChanged();
     void currentChanged();
     void olderChanged();
+    void detachedChanged();
+    void searchChanged();
     void unreadTotalChanged();
     void archivedChanged();
     void aiUsageChanged();
@@ -382,11 +393,15 @@ private:
     void refreshScheduled();
     void loadArchived();
     void tryReveal();
+    void loadAround(qint64 id);
+    void refreshWindow();
+    void setDetached(bool on);
     void applyMessages();
     void markRead(const QString &tid);
     qint64 newestId() const;
     void moveToTop(const QString &tid, const QString &text);
-    void search(const QString &q);
+    void search(const QString &q, int offset = 0);
+    void setSearchState(bool busy, bool more);
     void scheduleThreads(int ms);
     void sortThreads();
     void redecorateThreads();
@@ -430,6 +445,13 @@ private:
     QTimer m_searchTimer;
     QTimer m_detailTimer;    // coalesces open-thread detail refreshes (pins)
     qint64 m_revealId = 0;
+    qint64 m_anchorId = 0;            // while detached: the message the window was opened at, or the last one reacted to
+    QList<QVariantMap> m_latest;      // while detached: the newest page, for going back at once
+    bool m_detached = false;
+    bool m_loadingAround = false;
+    bool m_loadingNewer = false;
+    bool m_searchBusy = false;
+    bool m_moreResults = false;
     QTimer m_clock;          // keeps "Yesterday" / weekday labels right
     QNetworkReply *m_threadsReply = nullptr;
 

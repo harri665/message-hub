@@ -33,6 +33,8 @@ Window {
     Shortcut { sequence: "Ctrl+K"; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Ctrl+N"; onActivated: { win.composing = true; newMessage.focusTo(); } }
     Shortcut { sequence: "Ctrl+Shift+F"; enabled: win.chatOpen; onActivated: sidebar.searchIn(Hub.current.title ?? "") }
+    Shortcut { sequences: ["F3", "Ctrl+G"]; enabled: sidebar.searching && !view.covered; onActivated: sidebar.stepResult(1, false) }
+    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; enabled: sidebar.searching && !view.covered; onActivated: sidebar.stepResult(-1, false) }
     Shortcut { sequence: "Ctrl+I"; enabled: win.chatOpen; onActivated: view.toggleDetails() }
     Shortcut { sequence: "Ctrl+E"; enabled: win.chatOpen; onActivated: view.openEmoji() }
     Shortcut { sequence: "Ctrl+,"; enabled: Hub.signedIn; onActivated: preferences.open() }
@@ -45,6 +47,7 @@ Window {
         else if (what === "details") view.toggleDetails();
         else if (what === "emoji") view.openEmoji();
         else if (what === "newest") view.toNewest();
+        else if (what.startsWith("result ")) sidebar.openResult(Number(what.slice(7)), false);
         else for (const s of [preferences, shortcuts, scheduledSheet]) s.close();
     }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
@@ -97,6 +100,10 @@ Window {
             onImageRequested: id => viewer.open(id)
             onPhotosRequested: (items, id) => viewer.openItems(items, id)
             onSearchRequested: sidebar.searchIn(Hub.current.title ?? "")
+            resultIndex: sidebar.searching ? sidebar.resultAt : -1
+            resultCount: Hub.results.count
+            onResultStep: d => sidebar.stepResult(d, false)
+            onResultsDone: { sidebar.endSearch(); view.focusComposer(); }
             covered: viewer.shown || preferences.shown || shortcuts.shown || scheduledSheet.shown || Hub.approvalsOpen
         }
         NewMessage {
@@ -192,6 +199,7 @@ Window {
         ImageViewer {
             id: viewer
             onClosed: view.focusComposer()
+            onMessageRequested: id => Hub.revealMessage(id)
         }
 
         Menu { id: popup }
