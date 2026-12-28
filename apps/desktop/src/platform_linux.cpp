@@ -27,13 +27,36 @@ class Bus : public QObject {
 public:
     QHash<uint, QString> keyById;
     QHash<QString, uint> idByKey;
+    QStringList caps;  // what the notification server can do
     std::function<void(const QList<QUrl> &)> picked;
     QString pickHandle;
 
 public slots:
-    void onAction(uint id, const QString &) {
+    void onAction(uint id, const QString &action) {
         const QString key = keyById.value(id);
-        if (!key.isEmpty()) emit Platform::instance()->activated(key);
+        if (key.isEmpty() || action == "inline-reply") return;  // (a reply comes through onReplied)
+        if (action == "mark-read") emit Platform::instance()->readRequested(key);
+        else emit Platform::instance()->activated(key);
+    }
+    void onReplied(uint id, const QString &text) {
+        const QString key = keyById.value(id);
+        if (!key.isEmpty()) emit Platform::instance()->replied(key, text);
+    }
+    // The server went away and came back (a restarted shell): old ids mean nothing to the new one.
+    void onServer(const QString &, const QString &, const QString &owner) {
+        keyById.clear();
+        idByKey.clear();
+        caps.clear();
+        if (!owner.isEmpty()) askCaps();
+    }
+    void askCaps() {
+        auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(
+            "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "GetCapabilities")), this);
+        QObject::connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
+            w->deleteLater();
+            QDBusPendingReply<QStringList> r = *w;
+            if (!r.isError()) caps = r.value();
+        });
     }
     void onClosed(uint id, uint) {
         const QString key = keyById.take(id);
@@ -139,14 +162,23 @@ void Platform::init() {
                 "ActionInvoked", &d->bus, SLOT(onAction(uint, QString)));
     bus.connect("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
                 "NotificationClosed", &d->bus, SLOT(onClosed(uint, uint)));
+    bus.connect("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+                "NotificationReplied", &d->bus, SLOT(onReplied(uint, QString)));
+    bus.connect("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                QStringList{"org.freedesktop.Notifications"}, QString(), &d->bus, SLOT(onServer(QString, QString, QString)));
+    d->bus.askCaps();
 }
 
-void Platform::notify(const QString &key, const QString &title, const QString &body) {
+void Platform::notify(const QString &key, const QString &title, const QString &body, const QString &image) {
+    QStringList actions{"default", "Open"};
+    if (d->bus.caps.contains("actions")) actions << "mark-read" << "Mark as Read";
+    if (d->bus.caps.contains("inline-reply")) actions << "inline-reply" << "Reply";  // KDE Plasma and others
+    QVariantMap hints{{"desktop-entry", "message-hub"}, {"category", "im.received"}};
+    if (!image.isEmpty()) hints.insert("image-path", QUrl::fromLocalFile(image).toString());
     auto msg = QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                                               "org.freedesktop.Notifications", "Notify");
     msg << QStringLiteral("Messages") << d->bus.idByKey.value(key, 0u) << QStringLiteral("message-hub") << title
-        << body.toHtmlEscaped() << QStringList{"default", "Open"}
-        << QVariantMap{{"desktop-entry", "message-hub"}, {"category", "im.received"}} << -1;
+        << (d->bus.caps.contains("body-markup") ? body.toHtmlEscaped() : body) << actions << hints << -1;
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg), &d->bus);
     QObject::connect(w, &QDBusPendingCallWatcher::finished, &d->bus, [this, w, key] {
         w->deleteLater();

@@ -96,5 +96,6 @@ Item {
                 MouseArea { id: cellMa; anchors.fill: parent; hoverEnabled: true; onClicked: mouse => p.pick(cell.modelData, !!(mouse.modifiers & Qt.ShiftModifier)) }
             }
         }
+        ScrollThumb { view: grid; x: parent.width - width }
     }
 }

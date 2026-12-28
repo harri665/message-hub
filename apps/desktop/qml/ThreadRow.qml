@@ -117,7 +117,7 @@ Item {
     Text {
         anchors.left: name.left
         anchors.right: parent.right
-        anchors.rightMargin: 20
+        anchors.rightMargin: count.visible ? 26 + count.width : 20
         anchors.top: name.bottom
         anchors.topMargin: 2
         textFormat: Text.StyledText
@@ -131,6 +131,28 @@ Item {
         maximumLineCount: 2
         elide: Text.ElideRight
         lineHeight: 1.05
+    }
+    // How many are unread, when it is more than the dot says.
+    Rectangle {
+        id: count
+        visible: row.unread > 1
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        anchors.top: name.bottom
+        anchors.topMargin: 3
+        width: Math.max(18, countText.implicitWidth + 10)
+        height: 16
+        radius: 8
+        color: row.selected ? "white" : row.muted ? Theme.text3 : Theme.accent
+        Text {
+            id: countText
+            anchors.centerIn: parent
+            text: row.unread > 99 ? "99+" : row.unread
+            color: row.selected ? Theme.accent : "white"
+            font.family: Theme.boldFont
+            font.weight: Font.DemiBold
+            font.pixelSize: 10
+        }
     }
     Rectangle {
         anchors.bottom: parent.bottom

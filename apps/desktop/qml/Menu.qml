@@ -13,14 +13,45 @@ Item {
     readonly property bool checks: items.some(i => i.checked !== undefined)
     property var reactions: null  // { choices: [emoji], mine: emoji or "", pick: function(emoji) }
 
+    property int current: -1  // the row the arrow keys are on
+    property Item before: null  // what had the keyboard, to give it back
+    function move(d) {
+        const n = items.length;
+        for (let k = 1; k <= n; ++k) {
+            const i = current < 0 ? (d > 0 ? k - 1 : n - k) : ((current + d * k) % n + n) % n;
+            if (!items[i].header) { current = i; return; }
+        }
+    }
+    function run(i) {
+        const it = items[i];
+        if (!it || it.header) return;
+        close();
+        it.action();
+    }
+
     function open(px, py, list, reacts) {
+        if (!visible) before = m.Window.activeFocusItem;
+        current = -1;
         reactions = reacts && reacts.choices && reacts.choices.length ? reacts : null;
         items = list;
         visible = true;
         panel.x = Math.min(px, width - panel.width - 8);
-        panel.y = Math.min(py, height - panel.height - 8);
+        panel.y = Math.max(8, Math.min(py, height - panel.height - 8));
+        m.forceActiveFocus();
     }
-    function close() { visible = false; }
+    function close() {
+        if (!visible) return;
+        visible = false;
+        if (before) before.forceActiveFocus();
+        before = null;
+    }
+    Keys.onPressed: event => {
+        event.accepted = true;
+        if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) move(1);
+        else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) move(-1);
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) run(current);
+        else if (event.key === Qt.Key_Escape) close();
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -99,13 +130,14 @@ Item {
                 delegate: Rectangle {
                     id: item
                     required property var modelData
+                    required property int index
                     readonly property bool header: !!modelData.header
                     readonly property real need: labelText.x + labelText.implicitWidth
                                                  + (detailText.visible ? 16 + detailText.implicitWidth + 10 : 10)
                     onNeedChanged: col.fit()
                     Component.onCompleted: col.fit()
                     Component.onDestruction: Qt.callLater(col.fit)
-                    readonly property bool hot: ma.containsMouse && !header
+                    readonly property bool hot: m.current === index && !header
                     width: col.width
                     height: header ? 22 : 26
                     radius: 6
@@ -144,11 +176,13 @@ Item {
                         id: ma
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: if (!item.header) { m.close(); item.modelData.action(); }
+                        onPositionChanged: m.current = item.index
+                        onEntered: m.current = item.index
+                        onExited: if (m.current === item.index) m.current = -1
+                        onClicked: m.run(item.index)
                     }
                 }
             }
         }
     }
-    Keys.onEscapePressed: close()
 }

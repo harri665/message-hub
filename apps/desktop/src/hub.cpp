@@ -24,6 +24,8 @@
 #include <QStyleHints>
 #include <QTimeZone>
 #include <QUrlQuery>
+#include <memory>
+#include <utility>
 
 #include "platform.h"
 #include "searchassist.h"
@@ -271,6 +273,8 @@ Hub::Hub()
     connect(&m_ws, &QWebSocket::textMessageReceived, this, &Hub::onLive);
 
     connect(Platform::instance(), &Platform::activated, this, &Hub::showRequested);  // a notification was clicked
+    connect(Platform::instance(), &Platform::readRequested, this, &Hub::markRead);
+    connect(Platform::instance(), &Platform::replied, this, &Hub::replyFromNotification);
 
     connect(this, &Hub::onlineChanged, this, &Hub::inboxChanged);
     connect(this, &Hub::signedInChanged, this, &Hub::inboxChanged);
@@ -304,6 +308,9 @@ void Hub::readConfig() {
     Theme::instance()->setSchemeMode(o.value("scheme").toString("auto"));
     Theme::instance()->setTextScale(o.value("textScale").toDouble(1));
     m_enterSends = o.value("enterSends").toBool(true);
+    const QJsonObject win = o.value("window").toObject();
+    m_windowSize = QSize(qMax(660, win.value("width").toInt(1000)), qMax(440, win.value("height").toInt(700)));
+    m_windowMaximized = win.value("maximized").toBool();
 }
 
 void Hub::writeConfig() {
@@ -317,6 +324,8 @@ void Hub::writeConfig() {
     if (Theme::instance()->schemeMode() != "auto") o.insert("scheme", Theme::instance()->schemeMode());
     if (Theme::instance()->textScale() != 1) o.insert("textScale", Theme::instance()->textScale());
     if (!m_enterSends) o.insert("enterSends", false);
+    if (m_windowMaximized || m_windowSize != QSize(1000, 700))
+        o.insert("window", QJsonObject{{"width", m_windowSize.width()}, {"height", m_windowSize.height()}, {"maximized", m_windowMaximized}});
     f.write(QJsonDocument(o).toJson());
     f.commit();
 }
@@ -481,6 +490,7 @@ void Hub::loadThreads() {
         return;
     }
     if (m_reactionSets.isEmpty()) loadReactions();
+    m_threadsAskedAt = QDateTime::currentMSecsSinceEpoch();
     m_threadsReply = call("GET", "/api/threads?limit=300");
     handle(m_threadsReply, [this](const QJsonDocument &doc) {
         m_threadsReply = nullptr;
@@ -578,6 +588,13 @@ void Hub::applyThreads(const QList<QVariantMap> &rows, bool save) {
         QVariantMap t = decorateThread(r);
         // The open thread is being read right now.
         if (t.value("tid") == m_tid && m_windowActive) t["unread"] = 0;
+        // Read somewhere else (the phone, the web app): its notification has done its job. Only when this list was
+        // asked for after the notification went up, or it may not know about the new message yet.
+        const QString tid = t.value("tid").toString();
+        if (save && t.value("unread").toInt() == 0 && m_notifiedAt.contains(tid) && m_notifiedAt.value(tid) < m_threadsAskedAt) {
+            m_notifiedAt.remove(tid);
+            Platform::instance()->withdraw(tid);
+        }
         m_allThreads << t;
     }
     rebuildThreadModel();
@@ -1075,6 +1092,7 @@ void Hub::markRead(const QString &tid) {
     for (auto &t : m_allThreads)
         if (t.value("tid") == tid && t.value("unread").toInt() > 0) { t["unread"] = 0; had = true; }
     if (had) rebuildThreadModel();
+    if (m_notifiedAt.remove(tid)) Platform::instance()->withdraw(tid);
     // WhatsApp read receipts go out even with no unread count (the hub decides), so always tell it.
     handle(call("POST", "/api/threads/" + tid + "/read"), {});
 }
@@ -1681,5 +1699,21 @@ void Hub::notify(const QVariantMap &p) {
     QString body = oneLine(p.value("body").toString(), 300);
     if (body.isEmpty() && p.value("has_attachment").toBool()) body = QStringLiteral("Sent an attachment");
 
-    Platform::instance()->notify(tid, title, body);
+    // With the person's (or group's) photo when there is one. A photo that isn't cached yet is fetched first, but the
+    // notification never waits long for it.
+    m_notifiedAt.insert(tid, QDateTime::currentMSecsSinceEpoch());
+    QString version;
+    for (const auto &t : std::as_const(m_allThreads))
+        if (t.value("tid") == tid) { version = t.value("avatar").toString(); break; }
+    if (version.isEmpty()) {
+        Platform::instance()->notify(tid, title, body);
+        return;
+    }
+    auto shown = std::make_shared<bool>(false);
+    auto show = [this, tid, title, body, shown](const QString &photo) {
+        if (std::exchange(*shown, true) || !m_notifiedAt.contains(tid)) return;  // shown already, or read meanwhile
+        Platform::instance()->notify(tid, title, body, photo);
+    };
+    fetchAvatar(tid, version, [show](const QString &path, const QString &) { show(path); });
+    QTimer::singleShot(1500, this, [show] { show({}); });
 }

@@ -19,6 +19,7 @@ class QJSEngine;
 //
 //                         Linux                                   Windows
 //   notifications         freedesktop D-Bus (click opens chat)    tray icon balloons / toasts (click opens chat)
+//   ... and in them       photo, Mark as Read, reply (where shown)  -
 //   file picker           XDG desktop portal                      native file dialog
 //   window buttons        traffic lights, top-left                Windows 11 caption buttons, top-right
 //   window glass          Hyprland + hyprglass window tags        DWM acrylic backdrop (Windows 11 22H2+)
@@ -70,7 +71,9 @@ public:
 
     // A desktop notification for a chat. key identifies it (the thread id): a newer one for the same key replaces
     // it, withdraw() removes it, and clicking it emits activated(key).
-    void notify(const QString &key, const QString &title, const QString &body);
+    // image: a picture file to show with it, or empty. Where the system can (Linux), it also has Mark as Read
+    // (readRequested) and a reply box (replied).
+    void notify(const QString &key, const QString &title, const QString &body, const QString &image = {});
     void withdraw(const QString &key);
 
     // The system's file picker; done() gets the chosen files (not called when cancelled), failed() an error message.
@@ -101,6 +104,8 @@ public:
 
 signals:
     void activated(const QString &key);  // a notification was clicked
+    void readRequested(const QString &key);
+    void replied(const QString &key, const QString &text);
     void showRequested();                 // the tray icon was clicked
     void quitRequested();                 // Quit in the tray menu
     void systemGlassChanged();            // systemGlass() may have changed

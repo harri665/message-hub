@@ -38,7 +38,7 @@ runs on. Both apps are built from the same commit and released together under on
 | Window buttons | macOS traffic lights, top-left | Windows 11 minimize / maximize / close, top-right (Snap Layouts on the maximize button); the settings gear moves to the top-left |
 | Dark / light | MacShell's setting, else the desktop's | Windows' setting |
 | Accent colour, 24-hour clock | from MacShell | macOS blue, 12-hour |
-| Notifications, click to open the chat | desktop notifications (D-Bus) | Windows notifications from the tray icon |
+| Notifications, click to open the chat | desktop notifications (D-Bus), with the sender's photo, *Mark as Read*, and a reply box where the desktop has one (KDE Plasma, for example) | Windows notifications from the tray icon |
 | File picker | the desktop's (XDG portal) | Windows' file dialog |
 | Window glass | Hyprland + hyprglass (MacShell) | Windows 11 acrylic (22H2 and later) |
 | *Automatic* glass means | on while MacShell uses Liquid Glass | on while Windows' transparency effects are on |
@@ -117,6 +117,11 @@ New features go into the shared code; something that can only exist on one syste
 - WhatsApp's `*bold*`, `_italic_` and `~strikethrough~` show as such, and email addresses are links.
 - **Archive can be undone**, pin included, from the confirmation at the bottom.
 - **Scheduled messages of all chats** are listed under *Scheduled* at the top of the list.
+- **Window**: it opens at the size it had last time, and every edge and corner resizes it. Lists have a thin scrollbar
+  that appears while scrolling and can be dragged. Menus work with the arrow keys, Enter and Esc. Chats show how many
+  messages are unread, and pointing at a message shows when it was sent.
+- **Notifications on Linux** go away when the chat is read on another device. A reply typed into one that can't be sent
+  is kept as that chat's draft.
 - **Preferences** (gear menu, or **Ctrl+,**): light, dark or automatic, the size of message text, window glass, and
   whether Enter sends or starts a new line. **Ctrl+/** lists the keyboard shortcuts.
 - **Liquid Glass, optional**: see [Glass](#glass).
@@ -249,7 +254,7 @@ To keep notifications coming after login, start it in the background with your s
 
 For development, with `MESSAGE_HUB_DEV=1` set on the running instance, `message-hub --dev "<command>"` drives it:
 `grab <file.png>`, `send <text>`, `filter <text>`, `inbox all|unread|apple|whatsapp`, `approvals [off]`, `approve <id>`, `reject <id>`, `open <tid>`, `reveal <message id>`, `schedule-ui <text>` (opens the schedule picker), `archive <tid>`, `unarchive <tid>`, `archived on|off`, `pin <id>`, `unpin <id>`, `older`, `top`, `list`, `close`, `settings` (opens the gear menu),
-`login <server> <password>`, `logout`, `resize <w>x<h>`, `scheme light|dark|system` (overrides the system's dark/light
+`login <server> <password>`, `logout`, `resize <w>x<h>`, `key <sequence>`, `mouse move|click|right <x> <y>`, `mouse drag <x> <y> <x2> <y2>`, `scheme light|dark|system` (overrides the system's dark/light
 mode; Qt 6.8+). `QT_QPA_PLATFORM=offscreen` runs it without a window, and `MESSAGE_HUB_SOCKET` with
 `MESSAGE_HUB_PROFILE=<dir>` (session and cache in that folder, on Linux and Windows alike; `XDG_CONFIG_HOME` /
 `XDG_CACHE_HOME` also work on Linux) keep a test instance apart from your real one. `grab` saves only what Qt draws, so

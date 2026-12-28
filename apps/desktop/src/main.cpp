@@ -7,6 +7,9 @@
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJSEngine>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QMouseEvent>
 #include <QLocalServer>
 #include <QMimeDatabase>
 #include <QLocalSocket>
@@ -242,6 +245,27 @@ void App::dev(const QString &cmd) {
     }
     else if (verb == "schedule-ui" && w) {  // open the schedule picker for this text, as the clock button does
         if (auto *v = w->findChild<QObject *>("threadView")) QMetaObject::invokeMethod(v, "devSchedule", Q_ARG(QVariant, arg));
+    }
+    // key <sequence> | mouse <move|click|right|drag> <x> <y> [<x2> <y2>]: real input events, for testing without a display.
+    else if (verb == "key" && w) {
+        const auto keys = QKeySequence::fromString(arg);
+        for (int i = 0; i < keys.count(); ++i)
+            for (auto type : {QEvent::KeyPress, QEvent::KeyRelease})
+                QCoreApplication::postEvent(w, new QKeyEvent(type, keys[i].key(), keys[i].keyboardModifiers()));
+    }
+    else if (verb == "mouse" && w) {
+        const QString what = arg.section(' ', 0, 0);
+        const QPointF p(arg.section(' ', 1, 1).toDouble(), arg.section(' ', 2, 2).toDouble());
+        const QPointF q = what == "drag" ? QPointF(arg.section(' ', 3, 3).toDouble(), arg.section(' ', 4, 4).toDouble()) : p;
+        const auto button = what == "right" ? Qt::RightButton : Qt::LeftButton;
+        auto post = [w](QEvent::Type t, QPointF at, Qt::MouseButton b, Qt::MouseButtons held) {
+            QCoreApplication::postEvent(w, new QMouseEvent(t, at, w->mapToGlobal(at), b, held, Qt::NoModifier));
+        };
+        post(QEvent::MouseMove, p, Qt::NoButton, Qt::NoButton);
+        if (what == "move") return;
+        post(QEvent::MouseButtonPress, p, button, button);
+        if (p != q) for (int i = 1; i <= 8; ++i) post(QEvent::MouseMove, p + (q - p) * i / 8.0, Qt::NoButton, button);
+        post(QEvent::MouseButtonRelease, q, button, Qt::NoButton);
     }
     // ui preferences | shortcuts | scheduled | details | emoji | newest: opens that part of the window.
     else if (verb == "ui" && w) QMetaObject::invokeMethod(w, "devOpen", Q_ARG(QVariant, arg));

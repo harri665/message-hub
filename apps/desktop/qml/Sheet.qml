@@ -52,5 +52,6 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             Column { id: col; width: flick.width; spacing: 10 }
         }
+        ScrollThumb { view: flick; x: parent.width - width }
     }
 }

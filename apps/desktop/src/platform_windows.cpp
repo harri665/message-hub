@@ -252,7 +252,7 @@ void Platform::init() {
     d->frame = installWindowFrame();  // the window's frame and glass (see below)
 }
 
-void Platform::notify(const QString &key, const QString &title, const QString &body) {
+void Platform::notify(const QString &key, const QString &title, const QString &body, const QString &) {
     if (!d->tray) return;
     d->lastKey = key;
     d->tray->showMessage(title, body, QIcon(":/qt/qml/MessageHub/icon.png"), 8000);

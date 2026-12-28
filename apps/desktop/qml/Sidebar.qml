@@ -267,6 +267,8 @@ Rectangle {
         }
     }
 
+    ScrollThumb { view: list }
+
     Component {
         id: resultsFooter
         Column {

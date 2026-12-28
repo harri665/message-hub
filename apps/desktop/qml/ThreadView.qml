@@ -293,6 +293,7 @@ Item {
         }
     }
 
+    ScrollThumb { view: list }
     JumpPill {
         anchors.horizontalCenter: list.horizontalCenter
         y: list.y + 10

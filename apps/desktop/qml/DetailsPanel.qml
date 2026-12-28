@@ -235,5 +235,6 @@ Item {
                 PillButton { visible: p.more; busy: p.loading; anchors.horizontalCenter: parent.horizontalCenter; label: p.loading ? "Loading…" : "Show More"; onClicked: p.load(false) }
             }
         }
+        ScrollThumb { view: flick; x: parent.width - width }
     }
 }

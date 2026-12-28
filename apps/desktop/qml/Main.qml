@@ -4,8 +4,9 @@ import MessageHub
 
 Window {
     id: win
-    width: 1000
-    height: 700
+    // The size it had last time, as far as this screen allows.
+    width: Math.min(Hub.windowSize.width, Math.max(660, Screen.desktopAvailableWidth))
+    height: Math.min(Hub.windowSize.height, Math.max(440, Screen.desktopAvailableHeight))
     minimumWidth: 660
     minimumHeight: 440
     visible: true
@@ -15,7 +16,16 @@ Window {
 
     property bool composing: false  // the New Message view replaces the open conversation
     onActiveChanged: Hub.windowActive = active
-    Component.onCompleted: Hub.windowActive = active
+    Component.onCompleted: { Hub.windowActive = active; if (Hub.windowMaximized) win.showMaximized(); }
+    onWidthChanged: sizeTimer.restart()
+    onHeightChanged: sizeTimer.restart()
+    onVisibilityChanged: sizeTimer.restart()
+    Timer {
+        id: sizeTimer
+        interval: 600
+        onTriggered: if (win.visibility === Window.Windowed || win.visibility === Window.Maximized)
+            Hub.rememberWindow(win.width, win.height, win.visibility === Window.Maximized)
+    }
     // Closing frees the window and everything in it; the app keeps running small for notifications.
     onClosing: close => { close.accepted = false; App.closeWindow(); }
 
@@ -203,10 +213,6 @@ Window {
             visible: Platform.windowControls === "windows"
         }
 
-        // Resize edges (the window has no frame of its own).
-        MouseArea { x: parent.width - 10; y: parent.height - 10; width: 10; height: 10; z: 100; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
-        MouseArea { x: parent.width - 5; y: 12; width: 5; height: parent.height - 24; z: 100; cursorShape: Qt.SizeHorCursor; onPressed: win.startSystemResize(Qt.RightEdge) }
-        MouseArea { x: 0; y: 12; width: 5; height: parent.height - 24; z: 100; cursorShape: Qt.SizeHorCursor; onPressed: win.startSystemResize(Qt.LeftEdge) }
-        MouseArea { x: 12; y: parent.height - 5; width: parent.width - 24; height: 5; z: 100; cursorShape: Qt.SizeVerCursor; onPressed: win.startSystemResize(Qt.BottomEdge) }
+        ResizeEdges { anchors.fill: parent; z: 100; window: win }
     }
 }

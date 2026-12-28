@@ -63,8 +63,14 @@ Item {
         const entries = [];
         if (row.canAct) entries.push({ label: "Reply", action: () => row.reply() });
         if (row.body && !row.unsent) entries.push({ label: "Copy", action: () => Hub.copyWithNotice(row.body, "Copied") });
-        for (const a of row.attachments)
-            entries.push({ label: "Open " + (a.filename || "Attachment"), action: () => Hub.openAttachment(a.id, a.filename || "") });
+        const link = row.unsent ? null : (row.body || "").match(/(https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]']/i);
+        if (link) entries.push({ label: "Copy Link", action: () => Hub.copyWithNotice(/^http/i.test(link[0]) ? link[0] : "https://" + link[0], "Link copied") });
+        for (const a of row.attachments) {
+            const name = a.filename || "Attachment";
+            const shown = name.length > 32 ? name.slice(0, 18) + "…" + name.slice(-12) : name;
+            entries.push({ label: "Open " + shown, action: () => Hub.openAttachment(a.id, a.filename || "") });
+            entries.push({ label: "Save " + shown + " As…", action: () => Hub.saveAttachment(a.id, a.filename || "", a.mime || "") });
+        }
         const reacts = row.reactionSet();
         if (entries.length || reacts) row.menuRequested(item, x, y, entries, reacts);
     }
@@ -381,7 +387,7 @@ Item {
             HoverHandler { id: hover }
             Row {
                 id: actions
-                visible: hover.hovered && row.canAct
+                visible: hover.hovered && !row.pending
                 layoutDirection: row.fromMe ? Qt.RightToLeft : Qt.LeftToRight
                 spacing: 4
                 x: row.fromMe ? stack.x - width - 8 : stack.x + stack.width + 8
@@ -391,7 +397,7 @@ Item {
                     delegate: Rectangle {
                         id: pill
                         required property var modelData
-                        visible: !modelData.react || (!row.unsent && Hub.reactionChoices(row.network).length > 0)
+                        visible: row.canAct && !modelData.react || (row.canAct && modelData.react && !row.unsent && Hub.reactionChoices(row.network).length > 0)
                         width: pillText.implicitWidth + 16
                         height: 22
                         radius: 11
@@ -409,6 +415,8 @@ Item {
                         }
                     }
                 }
+                // When it was sent.
+                Text { height: 22; verticalAlignment: Text.AlignVCenter; text: row.time; color: Theme.text2; font.pixelSize: 11 }
             }
 
             // Tapbacks / reactions, pinned to the bubble's top corner.

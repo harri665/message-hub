@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include "hub.h"
+#include "platform.h"
 
 // ---------- sending, one at a time per chat ----------
 
@@ -160,6 +161,37 @@ void Hub::setEnterSends(bool on) {
     m_enterSends = on;
     writeConfig();
     emit enterSendsChanged();
+}
+
+void Hub::rememberWindow(int width, int height, bool maximized) {
+    // A maximized window keeps the size it goes back to.
+    const QSize size = maximized ? m_windowSize : QSize(width, height);
+    if (size == m_windowSize && maximized == m_windowMaximized) return;
+    m_windowSize = size;
+    m_windowMaximized = maximized;
+    writeConfig();
+}
+
+// A reply typed into a notification. If it can't be sent there may be no window to say so: a notification does, and the
+// text waits in the chat as its draft (the open chat shows a failed message itself).
+void Hub::replyFromNotification(const QString &tid, const QString &text) {
+    if (text.trimmed().isEmpty()) return;
+    const bool open = tid == m_tid;
+    if (!open) {
+        m_notifyReplies.insert(tid, text.trimmed());
+        auto *once = new QObject(this);
+        connect(this, &Hub::sendResult, once, [this, once, tid](const QString &sentTid, bool ok, const QString &error) {
+            if (sentTid != tid) return;
+            once->deleteLater();
+            const QString reply = m_notifyReplies.take(tid);
+            if (ok || reply.isEmpty()) return;
+            const QString had = m_drafts.value(tid);
+            setDraft(tid, had.isEmpty() ? reply : had + '\n' + reply);
+            m_notifiedAt.insert(tid, QDateTime::currentMSecsSinceEpoch());
+            Platform::instance()->notify(tid, QStringLiteral("Reply not sent"), error + QStringLiteral(". It is kept as a draft."));
+        });
+    }
+    sendTo(tid, text);
 }
 
 // ---------- everything scheduled ----------

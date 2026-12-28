@@ -78,6 +78,8 @@ qt_add_qml_module(message-hub
     qml/DetailsPanel.qml
     qml/EmojiPicker.qml
     qml/JumpPill.qml
+    qml/ScrollThumb.qml
+    qml/ResizeEdges.qml
   RESOURCES
     ../web/public/icons/icon-192.png
 )

@@ -227,6 +227,9 @@ private:
     Q_PROPERTY(int newCount READ newCount NOTIFY newChanged)
     Q_PROPERTY(int newRow READ newRow NOTIFY newChanged)  // row of the first new message, -1 while it isn't loaded
     // Enter sends the message (Shift+Enter for a new line); off: Enter makes a new line and Ctrl+Enter sends.
+    // The window's size last time (and whether it was maximized), kept in the config.
+    Q_PROPERTY(QSize windowSize READ windowSize CONSTANT)
+    Q_PROPERTY(bool windowMaximized READ windowMaximized CONSTANT)
     Q_PROPERTY(bool enterSends READ enterSends WRITE setEnterSends NOTIFY enterSendsChanged)
 public:
     QVariantList allScheduled() const { return m_allScheduled; }
@@ -234,6 +237,9 @@ public:
     int newRow() const { return m_newRow; }
     bool enterSends() const { return m_enterSends; }
     void setEnterSends(bool on);
+    QSize windowSize() const { return m_windowSize; }
+    bool windowMaximized() const { return m_windowMaximized; }
+    Q_INVOKABLE void rememberWindow(int width, int height, bool maximized);
     Q_INVOKABLE void refreshAllScheduled();
     // Scroll to the first message that was new, loading older pages until it is there.
     Q_INVOKABLE void jumpToNew();
@@ -270,6 +276,12 @@ private:
     bool m_wantNew = false;
     bool m_fresh = false;     // the open chat has its newest page from the hub, not only the cached one
     bool m_enterSends = true;
+    QSize m_windowSize{1000, 700};
+    bool m_windowMaximized = false;
+    void replyFromNotification(const QString &tid, const QString &text);
+    QHash<QString, QString> m_notifyReplies;  // tid -> text on its way out, to keep it if it fails
+    QHash<QString, qint64> m_notifiedAt;      // tid -> when its notification went up
+    qint64 m_threadsAskedAt = 0;
     struct { QString tid; bool archived = false; bool pinned = false; } m_undo;
     QStringList m_recentEmoji;
     bool m_recentLoaded = false;
