@@ -243,6 +243,17 @@ void App::dev(const QString &cmd) {
     else if (verb == "schedule-ui" && w) {  // open the schedule picker for this text, as the clock button does
         if (auto *v = w->findChild<QObject *>("threadView")) QMetaObject::invokeMethod(v, "devSchedule", Q_ARG(QVariant, arg));
     }
+    // ui preferences | shortcuts | scheduled | details | emoji | newest: opens that part of the window.
+    else if (verb == "ui" && w) QMetaObject::invokeMethod(w, "devOpen", Q_ARG(QVariant, arg));
+    else if (verb == "files") {  // files <path>;<path>: sends them in the open chat, as Send does with files waiting
+        QList<QUrl> urls;
+        for (const QString &p : arg.split(';', Qt::SkipEmptyParts)) urls << QUrl::fromLocalFile(p);
+        Hub::instance()->sendFiles(urls, 0);
+    }
+    else if (verb == "unread") Hub::instance()->markUnread(arg);
+    else if (verb == "undo") Hub::instance()->undoArchive();
+    else if (verb == "tonew") Hub::instance()->jumpToNew();
+    else if (verb == "theme") Theme::instance()->setSchemeMode(arg);  // light | dark | auto
     else if (verb == "settings" && w) {
         if (auto *s = w->findChild<QObject *>("sidebar")) QMetaObject::invokeMethod(s, "openSettings");
     }

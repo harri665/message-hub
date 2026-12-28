@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, SERVICE_LABEL, type SendRequest } from '../api.ts';
 import { clock, listTime } from '../format.ts';
+import { showNotification } from '../notifications.ts';
 
 /** Messages Claude asked to send. Nothing leaves until the user chooses Send here. */
 export function SendApprovals() {
@@ -15,15 +16,9 @@ export function SendApprovals() {
     if (!data) return;
     const fresh = data.filter((r) => !seen.current?.has(r.id));
     // The first load only records what was already waiting.
-    if (seen.current && fresh.length && 'Notification' in window && Notification.permission === 'granted' && document.hidden) {
+    if (seen.current && fresh.length && document.hidden) {
       const r = fresh[0];
-      const n = new Notification('Claude wants to send a message', {
-        body: `To ${r.thread_title ?? 'a conversation'}: ${r.text}`, tag: 'send-request',
-      });
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
+      showNotification('Claude wants to send a message', `To ${r.thread_title ?? 'a conversation'}: ${r.text}`, 'send-request');
     }
     seen.current = new Set(data.map((r) => r.id));
   }, [data]);

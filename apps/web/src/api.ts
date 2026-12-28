@@ -197,6 +197,8 @@ export const api = {
     return request<Message[]>(`/api/threads/${tid}/messages?${qs}`);
   },
   markRead: (tid: string) => post(`/api/threads/${tid}/read`),
+  /** Only in Message Hub: neither the phone nor WhatsApp is told. */
+  markUnread: (tid: string) => post(`/api/threads/${tid}/unread`),
   mute: (tid: string, muted: boolean, hours: number | null = null) => post(`/api/threads/${tid}/mute`, { muted, hours }),
   pinThread: (tid: string, pinned: boolean) => post<{ ok: true; pinned: boolean }>(`/api/threads/${tid}/${pinned ? 'pin' : 'unpin'}`),
   send: (tid: string, body: { text: string; conversationId?: number; replyToId?: number }) => post(`/api/threads/${tid}/send`, body),

@@ -27,6 +27,33 @@ export function searchEmoji(query: string, limit = 8): (EmojiEntry & { shown: st
   return scored.slice(0, limit).map((x) => ({ ...x.e, shown: x.shown }));
 }
 
+/** The most used emoji, for browsing. */
+export const popularEmoji = (n: number): { emoji: string; name: string }[] => ALL.slice(0, n);
+
+const RECENT_KEY = 'mh-recent-emoji';
+export function recentEmoji(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((e) => typeof e === 'string').slice(0, 16) : [];
+  } catch {
+    return [];
+  }
+}
+export function noteRecentEmoji(emoji: string) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([emoji, ...recentEmoji().filter((e) => e !== emoji)].slice(0, 16)));
+  } catch {
+    /* storage unavailable: no recents */
+  }
+}
+export function clearRecentEmoji() {
+  try {
+    localStorage.removeItem(RECENT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export interface Trigger { start: number; query: string }
 
 const NAME = '[a-z0-9_+-]';

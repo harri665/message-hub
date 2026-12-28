@@ -313,6 +313,17 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
       return { ok: true };
     });
 
+    // Mark a thread unread as a reminder. Only in the hub: the phone and WhatsApp keep it as read, and opening it clears it.
+    r.post<{ Params: { tid: string } }>('/api/threads/:tid/unread', async (req, reply) => {
+      const convs = await threadConversations(req.params.tid);
+      if (!convs.length) return reply.code(404).send({ error: 'thread not found' });
+      if (convs.every((c) => c.unread_count === 0)) {
+        await q('update conversation set unread_count = 1 where id = $1 and unread_count = 0', [convs[0].id]);
+        emitLive({ type: 'conversation-updated', conversationId: convs[0].id });
+      }
+      return { ok: true };
+    });
+
     const pickConversation = async (tid: string, conversationId?: number) => {
       const convs = await threadConversations(tid);
       const conv = conversationId ? convs.find((c) => c.id === Number(conversationId)) : convs[0];

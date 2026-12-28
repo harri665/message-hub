@@ -28,6 +28,9 @@ class Theme : public QObject {
     Q_PROPERTY(QString font READ font NOTIFY changed)
     Q_PROPERTY(QString boldFont READ boldFont NOTIFY changed)
     Q_PROPERTY(QString glassMode READ glassMode WRITE setGlassMode NOTIFY glassModeChanged)
+    // "auto" follows MacShell or the system; "light" and "dark" set it for this app only.
+    Q_PROPERTY(QString schemeMode READ schemeMode WRITE setSchemeMode NOTIFY schemeModeChanged)
+    Q_PROPERTY(qreal textScale READ textScale WRITE setTextScale NOTIFY textScaleChanged)  // of message text
     Q_PROPERTY(bool glass READ glass NOTIFY changed)
     Q_PROPERTY(bool autoGlass READ autoGlass NOTIFY changed)
     Q_PROPERTY(bool shellGlass READ shellGlass NOTIFY changed)
@@ -62,6 +65,10 @@ public:
     QString font() const { return m_font; }
     QString boldFont() const { return m_boldFont; }
 
+    QString schemeMode() const { return m_schemeMode; }
+    void setSchemeMode(const QString &mode);
+    qreal textScale() const { return m_textScale; }
+    void setTextScale(qreal scale);
     QString glassMode() const { return m_glassMode; }
     void setGlassMode(const QString &mode);
     bool glass() const { return m_glassMode == "on" || (m_glassMode == "auto" && autoGlass()); }
@@ -110,6 +117,8 @@ public:
 signals:
     void changed();
     void glassModeChanged();
+    void schemeModeChanged();
+    void textScaleChanged();
 
 private:
     Theme();
@@ -129,6 +138,8 @@ private:
     QString m_font;
     QString m_boldFont;
     QString m_glassMode = QStringLiteral("auto");
+    QString m_schemeMode = QStringLiteral("auto");
+    qreal m_textScale = 1;
     bool m_shellGlass = false;  // MacShell uses its Liquid Glass style
     bool m_systemGlass = false;  // the system draws window glass by default (Platform::systemGlass)
     bool m_hasShell = false;

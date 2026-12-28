@@ -145,7 +145,7 @@ public:
     Q_INVOKABLE void openLink(const QString &url);
     // Link cards (linkpreviews.cpp): the hub's preview for a message's link; empty until linkPreviewReady(messageId).
     Q_INVOKABLE QVariant linkPreview(qint64 messageId);
-    Q_INVOKABLE QString linkHtml(const QString &text) const;
+    Q_INVOKABLE QString linkHtml(const QString &text, bool whatsapp = false) const;
     Q_INVOKABLE void clearError() { setError({}); }
 
     // ---- new conversations (compose.cpp) ----
@@ -220,7 +220,66 @@ private:
     QTimer m_statusTimer;
     QNetworkReply *m_statusReply = nullptr;
 
+    // ---- extras.cpp ----
+    // Every message waiting to be sent, in all chats: [{ id, tid, title, text, service, status, error, sendMs }].
+    Q_PROPERTY(QVariantList allScheduled READ allScheduled NOTIFY allScheduledChanged)
+    // Messages that were unread when the open chat was opened: how many, and whether the first of them is loaded.
+    Q_PROPERTY(int newCount READ newCount NOTIFY newChanged)
+    Q_PROPERTY(int newRow READ newRow NOTIFY newChanged)  // row of the first new message, -1 while it isn't loaded
+    // Enter sends the message (Shift+Enter for a new line); off: Enter makes a new line and Ctrl+Enter sends.
+    Q_PROPERTY(bool enterSends READ enterSends WRITE setEnterSends NOTIFY enterSendsChanged)
+public:
+    QVariantList allScheduled() const { return m_allScheduled; }
+    int newCount() const { return m_newCount; }
+    int newRow() const { return m_newRow; }
+    bool enterSends() const { return m_enterSends; }
+    void setEnterSends(bool on);
+    Q_INVOKABLE void refreshAllScheduled();
+    // Scroll to the first message that was new, loading older pages until it is there.
+    Q_INVOKABLE void jumpToNew();
+    // Mark a chat unread (in the hub only: the phone and WhatsApp aren't told) or read. The open chat closes first,
+    // or it would be read again at once.
+    Q_INVOKABLE void markUnread(const QString &tid);
+    Q_INVOKABLE void markThreadRead(const QString &tid) { markRead(tid); }
+    // Puts the last archived (or unarchived) chat back, with its pin.
+    Q_INVOKABLE void undoArchive();
+    // Photos, videos, links and files of a chat (kind: image, video, link, file), a page at a time: sharedReady().
+    Q_INVOKABLE void loadShared(const QString &tid, const QString &kind, int offset);
+    // Emoji picked lately, newest first, kept with the session's cache.
+    Q_INVOKABLE QStringList recentEmoji();
+    Q_INVOKABLE void noteEmoji(const QString &emoji);
+    Q_INVOKABLE void copyWithNotice(const QString &text, const QString &notice) { copyText(text); emit this->notice(notice, false); }
+private:
+    void queueSend(const QString &tid, std::function<void()> job);  // one send at a time per chat, in order
+    void sendDone(const QString &tid);
+    void startUpload(const QString &tid, const QVariantMap &p);
+    void setPendingState(const QString &tid, const QString &key, const QString &state);
+    void stashPending();     // the open chat's unsent and unconfirmed messages, kept while another chat is open
+    void loadOutbox();
+    void saveOutbox() const;  // failed messages survive quitting
+    void findNew();
+    void resetNew(int count);
+    QHash<QString, QList<QVariantMap>> m_stash;
+    QHash<QString, QList<std::function<void()>>> m_sendQueue;
+    QSet<QString> m_sendingIn;
+    QVariantList m_allScheduled;
+    int m_newCount = 0;
+    int m_newRow = -1;
+    qint64 m_newId = 0;
+    bool m_newFresh = false;  // the newest page has come from the hub, so counting back from the end is right
+    bool m_wantNew = false;
+    bool m_fresh = false;     // the open chat has its newest page from the hub, not only the cached one
+    bool m_enterSends = true;
+    struct { QString tid; bool archived = false; bool pinned = false; } m_undo;
+    QStringList m_recentEmoji;
+    bool m_recentLoaded = false;
+
 signals:
+    void allScheduledChanged();
+    void newChanged();
+    void enterSendsChanged();
+    void notice(const QString &text, bool canUndo);  // a short confirmation; canUndo: undoArchive() takes it back
+    void sharedReady(const QString &tid, const QString &kind, int offset, const QVariantList &items, bool more, const QString &error);
     void originalReady(qint64 id, const QUrl &url);
     void serverChanged();
     void signedInChanged();

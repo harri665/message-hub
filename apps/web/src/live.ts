@@ -1,7 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Service } from './api.ts';
+import { createStore } from './createStore.ts';
+import { listenForNotificationClicks, showNotification } from './notifications.ts';
 import { clearTyping, setTyping } from './stores.ts';
+
+/** False once the live connection has been down for a few seconds (a short blip isn't worth a warning). */
+const connected = createStore(true);
+export const useConnected = () => useSyncExternalStore(connected.subscribe, connected.get);
+const OFFLINE_AFTER_MS = 4000;
+
+listenForNotificationClicks();
 
 interface LivePreview {
   tid: string;
@@ -43,6 +52,8 @@ export function useLive(enabled: boolean, openTid: string | null) {
     let closed = false;
     let retry = 1000;
     let timer: number | undefined;
+    let retryTimer: number | undefined;
+    let offlineTimer: number | undefined;
     const pending = new Set<string>();
 
     // While this page is visible and focused, WhatsApp shows this device online, as WhatsApp Web does.
@@ -73,10 +84,14 @@ export function useLive(enabled: boolean, openTid: string | null) {
     };
 
     const connect = () => {
+      retryTimer = undefined;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       ws = new WebSocket(`${proto}://${location.host}/api/live`);
       ws.onopen = () => {
         retry = 1000;
+        clearTimeout(offlineTimer);
+        offlineTimer = undefined;
+        connected.set(true);
         report(true);
         invalidate(['threads']);
         invalidate(['messages']);
@@ -129,39 +144,48 @@ export function useLive(enabled: boolean, openTid: string | null) {
             break;
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (e) => {
         if (closed) return;
-        setTimeout(connect, retry);
+        // The session ended: show the login instead of reconnecting forever.
+        if (e.code === 4401) return void window.dispatchEvent(new Event('mh:logged-out'));
+        offlineTimer ??= window.setTimeout(() => connected.set(false), OFFLINE_AFTER_MS);
+        retryTimer = window.setTimeout(connect, retry);
         retry = Math.min(retry * 2, 30_000);
       };
     };
     connect();
+    // Back on the network, or back at the window: don't sit out the rest of the wait.
+    const retryNow = () => {
+      if (!retryTimer || document.hidden) return;
+      clearTimeout(retryTimer);
+      connect();
+    };
+    window.addEventListener('online', retryNow);
+    document.addEventListener('visibilitychange', retryNow);
     return () => {
       closed = true;
       ws?.close();
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
+      clearTimeout(retryTimer);
+      clearTimeout(offlineTimer);
+      connected.set(true);
+      window.removeEventListener('online', retryNow);
+      document.removeEventListener('visibilitychange', retryNow);
       clearInterval(heartbeat);
       reportRef.current = () => {};
       window.removeEventListener('focus', onActivity);
       window.removeEventListener('blur', onActivity);
       document.removeEventListener('visibilitychange', onActivity);
     };
-
   }, [enabled, qc]);
 }
 
 function notify(p: LivePreview, openTid: string | null) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
   // Muted chats (in WhatsApp, or muted here) and archived chats never notify.
   if (p.muted || p.archived) return;
   if (!document.hidden && p.tid === openTid) return;
   const who = p.sender_name ?? 'Someone';
   const title = p.is_group && p.title ? `${who} in ${p.title}` : who;
   const body = p.body ?? (p.has_attachment ? 'Sent an attachment' : '');
-  const n = new Notification(title, { body, tag: p.tid });
-  n.onclick = () => {
-    window.focus();
-    location.hash = `#/t/${p.tid}`;
-    n.close();
-  };
+  showNotification(title, body, p.tid, p.tid);
 }

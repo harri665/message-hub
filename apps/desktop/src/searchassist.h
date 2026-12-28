@@ -39,6 +39,8 @@ public:
     /// A just-finished ":smile:" before the caret: {start, emoji}, or an empty map.
     Q_INVOKABLE QVariantMap emojiComplete(const QString &text, int caret) const;
     /// Matches for a typed name, best first: [{emoji, name}].
+    /// The first `limit` emoji, most used first, for the picker: ["..."].
+    Q_INVOKABLE QStringList emojiPopular(int limit) const;
     Q_INVOKABLE QVariantList emojiSearch(const QString &query, int limit = 8) const;
 
 private:

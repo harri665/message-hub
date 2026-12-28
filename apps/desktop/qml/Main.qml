@@ -22,6 +22,21 @@ Window {
     Shortcut { sequence: "Ctrl+F"; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Ctrl+K"; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Ctrl+N"; onActivated: { win.composing = true; newMessage.focusTo(); } }
+    Shortcut { sequence: "Ctrl+Shift+F"; enabled: win.chatOpen; onActivated: sidebar.searchIn(Hub.current.title ?? "") }
+    Shortcut { sequence: "Ctrl+I"; enabled: win.chatOpen; onActivated: view.toggleDetails() }
+    Shortcut { sequence: "Ctrl+E"; enabled: win.chatOpen; onActivated: view.openEmoji() }
+    Shortcut { sequence: "Ctrl+,"; enabled: Hub.signedIn; onActivated: preferences.open() }
+    Shortcut { sequence: "Ctrl+/"; onActivated: shortcuts.open() }
+    readonly property bool chatOpen: Hub.signedIn && !composing && Hub.currentTid.length > 0
+    function devOpen(what) {  // for `--dev ui`
+        if (what === "preferences") preferences.open();
+        else if (what === "shortcuts") shortcuts.open();
+        else if (what === "scheduled") scheduledSheet.open();
+        else if (what === "details") view.toggleDetails();
+        else if (what === "emoji") view.openEmoji();
+        else if (what === "newest") view.toNewest();
+        else for (const s of [preferences, shortcuts, scheduledSheet]) s.close();
+    }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: App.quit() }
     Shortcut { sequence: "Ctrl+R"; onActivated: Hub.refresh() }
@@ -49,6 +64,9 @@ Window {
             height: parent.height
             visible: Hub.signedIn
             onOpened: { win.composing = false; view.focusComposer(); }
+            onPreferencesRequested: preferences.open()
+            onShortcutsRequested: shortcuts.open()
+            onScheduledRequested: scheduledSheet.open()
             onComposeRequested: { win.composing = true; newMessage.focusTo(); }
         }
         Rectangle {
@@ -67,6 +85,9 @@ Window {
             menu: popup
             visible: Hub.signedIn && !win.composing
             onImageRequested: id => viewer.open(id)
+            onPhotosRequested: (items, id) => viewer.openItems(items, id)
+            onSearchRequested: sidebar.searchIn(Hub.current.title ?? "")
+            covered: viewer.shown || preferences.shown || shortcuts.shown || scheduledSheet.shown || Hub.approvalsOpen
         }
         NewMessage {
             id: newMessage
@@ -112,6 +133,43 @@ Window {
             MouseArea { anchors.fill: parent; onClicked: Hub.clearError() }
         }
 
+        // A short confirmation ("Archived", with Undo), under the errors in importance: at the bottom, out of the way.
+        Rectangle {
+            id: note
+            property bool canUndo: false
+            property bool on: false
+            anchors.horizontalCenter: view.horizontalCenter
+            y: parent.height - height - 118
+            z: 95
+            width: noteRow.width + 32
+            height: 34
+            radius: 17
+            color: Theme.dark ? "#48484A" : "#3A3A3C"
+            opacity: on ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 160 } }
+            Connections {
+                target: Hub
+                function onNotice(text, canUndo) { noteText.text = text; note.canUndo = canUndo; note.on = true; noteTimer.interval = canUndo ? 6000 : 2000; noteTimer.restart(); }
+            }
+            Timer { id: noteTimer; onTriggered: note.on = false }
+            Row {
+                id: noteRow
+                anchors.centerIn: parent
+                spacing: 14
+                Text { id: noteText; color: "white"; font.pixelSize: 13 }
+                Text {
+                    visible: note.canUndo
+                    text: "Undo"
+                    color: "#64B5FF"
+                    font.pixelSize: 13
+                    font.family: Theme.boldFont
+                    font.weight: Font.DemiBold
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor; onClicked: { note.on = false; Hub.undoArchive(); } }
+                }
+            }
+        }
+
         // With glass the window's edge catches the light, over the rim.
         GlassEdge {
             anchors.fill: parent
@@ -128,6 +186,9 @@ Window {
 
         Menu { id: popup }
 
+        PreferencesSheet { id: preferences; onClosed: view.focusComposer(); onShortcutsRequested: shortcuts.open() }
+        ShortcutsSheet { id: shortcuts; onClosed: view.focusComposer() }
+        ScheduledSheet { id: scheduledSheet; onClosed: view.focusComposer(); onOpenRequested: tid => sidebar.open(tid) }
         ApprovalsPanel { visible: Hub.approvalsOpen && Hub.signedIn }
 
         // Windows: the caption buttons, flush in the top-right corner, over everything.

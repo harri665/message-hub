@@ -56,6 +56,10 @@ FocusScope {
             for (const a of (m.get(i).attachments || []))
                 if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, filename: a.filename || "", mime: a.mime || "", width: a.width || 0, height: a.height || 0 });
         }
+        openItems(list, id);
+    }
+    // Photos from elsewhere (the details panel), oldest first.
+    function openItems(list, id) {
         const at = list.findIndex(a => Number(a.id) === Number(id));
         if (at < 0) return;
         items = list;

@@ -16,6 +16,8 @@ Rectangle {
     signal sent()
     signal cancelReply()
     // Ask for a time to send the text later (the view shows the picker); the box clears once it is scheduled.
+    signal emojiRequested()
+    function insertText(t) { input.remove(input.selectionStart, input.selectionEnd); input.insert(input.cursorPosition, t); }
     signal scheduleRequested(string text, int conversationId, int replyToId)
     function scheduled() { input.clear(); c.sent(); }
     function scheduleLater() {
@@ -320,7 +322,7 @@ Rectangle {
                     id: flick
                     anchors.fill: parent
                     anchors.leftMargin: 14
-                    anchors.rightMargin: input.text.trim().length > 0 && !c.staged.length ? 66 : 38
+                    anchors.rightMargin: input.text.trim().length > 0 && !c.staged.length ? 96 : 68
                     visible: !Hub.recording
                     anchors.topMargin: 8
                     anchors.bottomMargin: 8
@@ -339,7 +341,7 @@ Rectangle {
                         color: Theme.text
                         selectionColor: Theme.accent
                         selectedTextColor: "white"
-                        font.pixelSize: 14
+                        font.pixelSize: Math.round(14 * Theme.textScale)
                         onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
                         // Typing changes the text first and the cursor just after, so both signals look for a finished ":smile:".
                         onTextChanged: {
@@ -367,10 +369,11 @@ Rectangle {
                         // The key-specific handlers run before Keys.onPressed, so while the emoji list is open they take Enter and Esc here.
                         Keys.onReturnPressed: event => {
                             if (c.emojiOpen) c.pickEmoji(c.active);
-                            else if (event.modifiers & Qt.ShiftModifier) event.accepted = false;
+                            else if (event.modifiers & Qt.ControlModifier) c.send();
+                            else if ((event.modifiers & Qt.ShiftModifier) || !Hub.enterSends) event.accepted = false;
                             else c.send();
                         }
-                        Keys.onEnterPressed: event => { if (c.emojiOpen) c.pickEmoji(c.active); else c.send(); }
+                        Keys.onEnterPressed: event => { if (c.emojiOpen) c.pickEmoji(c.active); else if (Hub.enterSends || (event.modifiers & Qt.ControlModifier)) c.send(); else event.accepted = false; }
                         Keys.onEscapePressed: {
                             if (Hub.recording) Hub.stopRecording(false);
                             else if (c.emojiOpen) { c.closedAt = c.trigStart; c.refreshEmoji(); }
@@ -379,10 +382,24 @@ Rectangle {
                         Text {
                             text: c.serviceName
                             color: Theme.text3
-                            font.pixelSize: 14
+                            font.pixelSize: input.font.pixelSize
                             visible: !input.text && !input.preeditText
                         }
                     }
+                }
+
+                Item {
+                    anchors.right: parent.right
+                    anchors.rightMargin: later.visible ? 62 : 32
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 4
+                    width: 26
+                    height: 26
+                    visible: !Hub.recording
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Emoji"
+                    Glyph { anchors.centerIn: parent; width: 17; height: 17; stroke: 1.4; name: "smile"; color: smileMa.containsMouse ? Theme.text : Theme.text2 }
+                    MouseArea { id: smileMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: c.emojiRequested() }
                 }
 
                 // Send later: opens the schedule picker for what is typed.
@@ -449,7 +466,7 @@ Rectangle {
                     radius: 13
                     visible: !c.canSend && !Hub.recording && c.conversationId > 0
                     color: micMa.containsMouse ? Theme.ctrlSel : Theme.ctrl
-                    Text { anchors.centerIn: parent; text: "\u{1F399}\uFE0F"; font.pixelSize: 13 }
+                    Glyph { anchors.centerIn: parent; name: "mic"; width: 15; height: 15; stroke: 1.4; color: Theme.text2 }
                     MouseArea {
                         id: micMa
                         anchors.fill: parent

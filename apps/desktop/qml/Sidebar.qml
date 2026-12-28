@@ -8,6 +8,10 @@ Rectangle {
     required property Menu menu
     signal opened()
     signal composeRequested()
+    signal preferencesRequested()
+    signal shortcutsRequested()
+    signal scheduledRequested()
+    function searchIn(title) { search.text = "in: \"" + title.replace(/"/g, "") + "\" "; search.focusEnd(); }
     function compose() { side.composeRequested(); }
     color: Theme.bar
 
@@ -80,12 +84,10 @@ Rectangle {
     }
     function openSettings() {
         const p = gear.mapToItem(side.menu, 0, gear.height + 4);
-        const set = mode => () => { Theme.glassMode = mode; };
         const items = [
-            { label: "Window glass", header: true },
-            { label: "Automatic", detail: Theme.hasShell ? (Theme.shellGlass ? "MacShell: on" : "MacShell: off") : (Theme.autoGlass ? "On" : "Off"), checked: Theme.glassMode === "auto", action: set("auto") },
-            { label: "On", checked: Theme.glassMode === "on", action: set("on") },
-            { label: "Off", checked: Theme.glassMode === "off", action: set("off") },
+            { label: "Preferences…", detail: "Ctrl+,", action: () => side.preferencesRequested() },
+            { label: "Scheduled Messages…", detail: Hub.allScheduled.length ? String(Hub.allScheduled.length) : "", action: () => side.scheduledRequested() },
+            { label: "Keyboard Shortcuts…", detail: "Ctrl+/", action: () => side.shortcutsRequested() },
             { label: "Hub", header: true },
             { label: "Hub Settings…", detail: "Opens in the browser", action: () => Hub.openHubSettings() },
         ];
@@ -154,7 +156,11 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         footer: side.searching ? resultsFooter : null
         // The Archived row (inbox) or the way back (archived list); hidden while searching.
-        header: Item {
+        header: Column {
+          width: list.width
+          // Rows that appear here after the list has loaded must not end up hidden above it.
+          onHeightChanged: if (list.contentY < 8 && !list.moving) Qt.callLater(list.positionViewAtBeginning)
+          Item {
             width: list.width
             height: !side.searching && (Hub.showArchived || Hub.archivedCount > 0) ? 44 : 0
             visible: height > 0
@@ -198,6 +204,33 @@ Rectangle {
                 hoverEnabled: true
                 onClicked: Hub.setShowArchived(!Hub.showArchived)
             }
+          }
+          // Messages waiting to be sent, in any chat.
+          Item {
+            width: list.width
+            height: !side.searching && !Hub.showArchived && Hub.allScheduled.length > 0 ? 40 : 0
+            visible: height > 0
+            readonly property bool failed: Hub.allScheduled.some(s => s.status === "failed")
+            id: schedRow
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                radius: 10
+                color: schedMa.containsMouse ? Theme.ctrl : "transparent"
+            }
+            Glyph { x: 22; anchors.verticalCenter: parent.verticalCenter; name: "clock"; width: 16; height: 16; stroke: 1.5; color: Theme.text2 }
+            Text { x: 50; anchors.verticalCenter: parent.verticalCenter; text: "Scheduled"; color: Theme.text; font.family: Theme.boldFont; font.weight: Font.DemiBold; font.pixelSize: 13 }
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 22
+                anchors.verticalCenter: parent.verticalCenter
+                text: schedRow.failed ? "Not sent" : Hub.allScheduled.length
+                color: schedRow.failed ? Theme.danger : Theme.text2
+                font.pixelSize: 12
+            }
+            MouseArea { id: schedMa; anchors.fill: parent; hoverEnabled: true; onClicked: side.scheduledRequested() }
+          }
         }
         delegate: ThreadRow {
             id: threadRow
@@ -208,6 +241,8 @@ Rectangle {
                 const archived = Hub.showArchived;
                 const tid = threadRow.tid;
                 const items = [];
+                if (threadRow.unread > 0) items.push({ label: "Mark as Read", action: () => Hub.markThreadRead(tid) });
+                else items.push({ label: "Mark as Unread", action: () => Hub.markUnread(tid) });
                 if (!archived) items.push({ label: threadRow.pinned ? "Unpin" : "Pin", action: () => Hub.pinThread(tid, !threadRow.pinned) });
                 if (threadRow.muted) items.push({ label: "Unmute", action: () => Hub.muteThread(tid, false, 0) });
                 else items.push({ label: "Mute", header: true },
@@ -249,8 +284,9 @@ Rectangle {
             Repeater {
                 model: Hub.results
                 delegate: ThreadRow {
+                    required property string key  // "r" and the message's id
                     width: list.width
-                    onClicked: side.open(tid)
+                    onClicked: { side.open(tid); Hub.revealMessage(Number(key.slice(1))); }
                 }
             }
         }

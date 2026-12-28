@@ -5,6 +5,7 @@ Rectangle {
     id: f
     property alias text: input.text
     signal escaped()
+    function focusEnd() { input.forceActiveFocus(); input.cursorPosition = input.length; }
     function focusField() { input.forceActiveFocus(); input.selectAll(); }
 
     // Suggestions for "from:", "has:" and the other filters, like Discord's search. Arrow keys pick, Enter or Tab completes, Esc closes.

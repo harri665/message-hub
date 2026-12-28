@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api.ts';
+import { useDialog } from '../useDialog.ts';
 import { browserZone, inZone, localWhen, quickPicks, sendsLabel, toLocalInput } from '../format.ts';
 
 interface Props {
@@ -31,12 +32,10 @@ export function ScheduleDialog({ title, submitLabel, text, editableText, initial
   const valid = !!at && !Number.isNaN(+at);
   const inPast = valid && +at! < Date.now() + 5_000;
 
+  useDialog(sheetRef, () => !busy && onClose());
   useEffect(() => {
     sheetRef.current?.querySelector<HTMLElement>('input, textarea')?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, busy]);
+  }, []);
 
   const submit = async () => {
     if (!valid || inPast || !body.trim()) return;

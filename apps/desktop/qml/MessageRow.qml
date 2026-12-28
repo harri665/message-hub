@@ -25,6 +25,8 @@ Item {
     required property var reactions
     required property string replyName
     required property string replyBody
+    required property var replyId
+    required property string newLabel  // "3 new messages" above the first one that was unread
     required property bool unsent
     required property bool edited
     required property string network
@@ -60,7 +62,7 @@ Item {
     function openMenu(item, x, y) {
         const entries = [];
         if (row.canAct) entries.push({ label: "Reply", action: () => row.reply() });
-        if (row.body && !row.unsent) entries.push({ label: "Copy", action: () => Hub.copyText(row.body) });
+        if (row.body && !row.unsent) entries.push({ label: "Copy", action: () => Hub.copyWithNotice(row.body, "Copied") });
         for (const a of row.attachments)
             entries.push({ label: "Open " + (a.filename || "Attachment"), action: () => Hub.openAttachment(a.id, a.filename || "") });
         const reacts = row.reactionSet();
@@ -70,6 +72,22 @@ Item {
     Column {
         id: col
         width: parent.width
+
+        Item {
+            width: parent.width
+            height: visible ? 34 : 0
+            visible: row.newLabel.length > 0
+            Rectangle { x: row.side; y: 20; width: parent.width - row.side * 2; height: 1; color: Theme.accent; opacity: 0.5 }
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 10
+                width: newText.implicitWidth + 20
+                height: 20
+                radius: 10
+                color: Theme.accent
+                Text { id: newText; anchors.centerIn: parent; text: row.newLabel; color: "white"; font.family: Theme.boldFont; font.weight: Font.DemiBold; font.pixelSize: 11 }
+            }
+        }
 
         Text {
             width: parent.width
@@ -291,6 +309,9 @@ Item {
                             width: parent.width
                             height: visible ? quoteCol.height + 6 : 0
                             implicitWidth: Math.min(row.maxBubble - 24, Math.max(quoteName.implicitWidth, quoteBody.implicitWidth) + 12)
+                            // A click on the quote shows the message it answers.
+                            TapHandler { enabled: Number(row.replyId) > 0; onTapped: Hub.revealMessage(row.replyId) }
+                            HoverHandler { cursorShape: Number(row.replyId) > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             Rectangle { x: bubble.pad; width: 2; height: quoteCol.height; radius: 1; color: row.fromMe ? Qt.rgba(1, 1, 1, 0.6) : Theme.text3 }
                             Column {
                                 id: quoteCol
@@ -310,7 +331,7 @@ Item {
                             wrapMode: Text.Wrap
                             color: row.fromMe ? "white" : Theme.text
                             linkColor: row.fromMe ? "white" : Theme.accent
-                            font.pixelSize: row.jumbo ? 40 : 14
+                            font.pixelSize: Math.round((row.jumbo ? 40 : 14) * Theme.textScale)
                             lineHeight: 1.05
                             onLinkActivated: link => Hub.openLink(link)
                             HoverHandler { cursorShape: msg.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -335,6 +356,7 @@ Item {
                     x: row.fromMe ? stack.width - width : 0
                     messageId: row.id
                     wanted: row.kind === "text" && !row.unsent && /(https?:\/\/|www\.)\S/i.test(row.body)
+                    whatsapp: row.network === "whatsapp"
                     fromMe: row.fromMe
                     tint: row.fromMe ? row.svcColor : Theme.bubbleIn
                     maxWidth: row.maxBubble

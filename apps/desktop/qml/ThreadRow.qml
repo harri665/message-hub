@@ -17,6 +17,7 @@ Item {
     required property bool lastPinned  // the last of the pinned chats: a line parts them from the rest
     required property bool typing
     required property string draft
+    required property string notSent  // a message that could not be sent
     signal clicked()
     signal contextRequested(real x, real y)
 
@@ -121,6 +122,7 @@ Item {
         anchors.topMargin: 2
         textFormat: Text.StyledText
         text: row.typing ? "<i>typing…</i>"
+            : row.notSent.length ? "<font color=\"" + (row.selected ? "white" : Theme.danger) + "\">Not sent:</font> " + row.notSent.replace(/&/g, "&amp;").replace(/</g, "&lt;")
             : row.draft.length ? "<font color=\"" + (row.selected ? "white" : Theme.danger) + "\">Draft:</font> " + row.draft.replace(/&/g, "&amp;").replace(/</g, "&lt;")
             : row.preview.replace(/&/g, "&amp;").replace(/</g, "&lt;")
         color: row.typing && !row.selected ? Theme.accent : row.fg2

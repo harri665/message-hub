@@ -14,11 +14,12 @@ Item {
     property color tint: Theme.bubbleIn
     property real maxWidth: 300
     property bool dimmed: false
+    property bool whatsapp: false     // the text around the link has WhatsApp's formatting marks
     signal menuRequested(real x, real y)
 
     property var info: ({})
     readonly property bool shown: wanted && info.state === "ok"
-    readonly property string restHtml: shown ? Hub.linkHtml(info.rest || "") : ""
+    readonly property string restHtml: shown ? Hub.linkHtml(info.rest || "", whatsapp) : ""
     readonly property bool hasImage: shown && !!info.imageSource && photo.status !== Image.Error
     readonly property color fg: fromMe ? "white" : Theme.text
     readonly property color fg2: fromMe ? Qt.rgba(1, 1, 1, 0.72) : Theme.text2

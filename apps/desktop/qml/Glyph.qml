@@ -114,6 +114,46 @@ Canvas {
             ctx.stroke();
             break;
         }
+        case "down":
+            ctx.moveTo(w * 0.2, h * 0.38); ctx.lineTo(w * 0.5, h * 0.68); ctx.lineTo(w * 0.8, h * 0.38);
+            ctx.stroke();
+            break;
+        case "info":
+            ctx.arc(w / 2, h / 2, w * 0.43, 0, Math.PI * 2);
+            ctx.moveTo(w * 0.5, h * 0.47); ctx.lineTo(w * 0.5, h * 0.7);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(w * 0.5, h * 0.3, w * 0.06, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        case "smile":
+            ctx.arc(w / 2, h / 2, w * 0.43, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(w / 2, h * 0.52, w * 0.22, Math.PI * 0.12, Math.PI * 0.88);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(w * 0.36, h * 0.4, w * 0.055, 0, Math.PI * 2);
+            ctx.arc(w * 0.64, h * 0.4, w * 0.055, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        case "mic":
+            ctx.moveTo(w * 0.36, h * 0.24);
+            ctx.arc(w * 0.5, h * 0.22, w * 0.14, Math.PI, 0);
+            ctx.lineTo(w * 0.64, h * 0.48);
+            ctx.arc(w * 0.5, h * 0.48, w * 0.14, 0, Math.PI);
+            ctx.closePath();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(w * 0.5, h * 0.48, w * 0.28, 0, Math.PI);
+            ctx.moveTo(w * 0.5, h * 0.76); ctx.lineTo(w * 0.5, h * 0.92);
+            ctx.stroke();
+            break;
+        case "clock":
+            ctx.arc(w / 2, h / 2, w * 0.42, 0, Math.PI * 2);
+            ctx.moveTo(w * 0.5, h * 0.26); ctx.lineTo(w * 0.5, h * 0.5); ctx.lineTo(w * 0.67, h * 0.6);
+            ctx.stroke();
+            break;
         case "back":
             ctx.moveTo(w * 0.62, h * 0.18); ctx.lineTo(w * 0.3, h * 0.5); ctx.lineTo(w * 0.62, h * 0.82);
             ctx.stroke();

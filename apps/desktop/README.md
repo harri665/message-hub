@@ -103,11 +103,27 @@ New features go into the shared code; something that can only exist on one syste
 - **Follows MacShell's theme while it runs**: dark/light mode, accent colour, the Open Runde font and the 24-hour
   clock are read from `~/.config/macdock/settings.json` and `~/.config/macbar/settings.json`. The window, window buttons and
   colours match MacShell's own app windows. Without MacShell it follows the desktop's dark/light setting.
+- **Unread messages**: opening a chat shows a line above the first new message, and an *unread* button jumps to it when
+  it is further up. While you are scrolled up, a button at the bottom counts what has come in and jumps to the latest.
+  Right-click a chat for **Mark as Unread** (only in the hub: the phone and WhatsApp aren't told; needs a hub with
+  `POST /api/threads/:tid/unread`).
+- **Unsent messages are kept**: a message that fails stays in its chat with *Click to Try Again*, also after switching
+  chats or restarting, and the list says *Not sent:*. Messages and files in one chat go out one at a time, in order.
+- **Conversation details** (the **i** at the top right, or **Ctrl+I**): the people (click one to copy the address),
+  mute, pin, archive, and every photo, video, link and file shared in the chat; a date there shows the message.
+- **Finding things**: clicking a search result or the quote in a reply shows that message in its chat; the magnifying
+  glass above a chat (or **Ctrl+Shift+F**) searches only that chat.
+- **Emoji picker**: the smiley in the message box (or **Ctrl+E**), with search and the ones you used lately first.
+- WhatsApp's `*bold*`, `_italic_` and `~strikethrough~` show as such, and email addresses are links.
+- **Archive can be undone**, pin included, from the confirmation at the bottom.
+- **Scheduled messages of all chats** are listed under *Scheduled* at the top of the list.
+- **Preferences** (gear menu, or **Ctrl+,**): light, dark or automatic, the size of message text, window glass, and
+  whether Enter sends or starts a new line. **Ctrl+/** lists the keyboard shortcuts.
 - **Liquid Glass, optional**: see [Glass](#glass).
 
 ## Glass
 
-The gear at the top of the sidebar sets *Window glass* to **Automatic** (the default), **On** or **Off**. The choice
+*Preferences* in the gear menu sets *Window glass* to **Automatic** (the default), **On** or **Off**. The choice
 is saved in `~/.config/message-hub/config.json` (on Windows `%LOCALAPPDATA%\message-hub\config.json`; `"glass": "on"`
 / `"off"`; no key means automatic), and `message-hub --glass on|off|auto` sets it from the command line, also for the
 instance that is already running.
@@ -116,7 +132,7 @@ instance that is already running.
   `compositorGlass` is on, in `~/.config/macbar/settings.json`), and changes with it live. Without MacShell it follows
   the system: on Windows 11 (22H2 or later) glass is on while *Settings > Personalization > Colors > Transparency
   effects* is on, and follows that switch live. On Windows 10 and Windows 11 21H2, which have no window glass for
-  apps, and on Linux without MacShell, Automatic means off. The gear menu shows what Automatic currently gives.
+  apps, and on Linux without MacShell, Automatic means off. Preferences shows what Automatic currently gives.
 - **On**: the window's surfaces become tints over the glass. The sidebar is the glassiest, the conversation pane is
   denser so long chats stay easy to read, and bubbles, photos and the composer's text field stay solid. The edges of
   the window, the search field and the text field catch the light like the rim of a pane of glass (brightest at the

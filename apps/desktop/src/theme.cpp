@@ -79,7 +79,8 @@ void Theme::load() {
     auto pick = [&](const char *key) { return dock.contains(key) ? dock.value(key) : bar.value(key); };
 
     bool dark = m_dark;
-    if (haveShell && pick("darkMode").isBool()) dark = pick("darkMode").toBool();
+    if (m_schemeMode != "auto") dark = m_schemeMode == "dark";
+    else if (haveShell && pick("darkMode").isBool()) dark = pick("darkMode").toBool();
     else if (!haveShell) {
         // No MacShell: follow the desktop's dark/light preference.
         dark = QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light;
@@ -119,6 +120,21 @@ void Theme::load() {
     m_glassOpacity = opacity;
     m_glassRim = rim;
     emit changed();
+}
+
+void Theme::setSchemeMode(const QString &mode) {
+    const QString m = mode == "light" || mode == "dark" ? mode : QStringLiteral("auto");
+    if (m == m_schemeMode) return;
+    m_schemeMode = m;
+    emit schemeModeChanged();
+    load();
+}
+
+void Theme::setTextScale(qreal scale) {
+    const qreal s = qBound(0.85, scale, 1.5);
+    if (qFuzzyCompare(s, m_textScale)) return;
+    m_textScale = s;
+    emit textScaleChanged();
 }
 
 void Theme::setGlassMode(const QString &mode) {

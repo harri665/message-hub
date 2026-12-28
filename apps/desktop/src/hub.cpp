@@ -96,15 +96,32 @@ QString initialsOf(const QString &name) {
 }
 
 // Escaped text with clickable links and line breaks, for Text.StyledText.
-QString richText(const QString &body) {
-    static const QRegularExpression url(QStringLiteral(R"((https?://|www\.)[^\s<>"]+[^\s<>".,;:!?)\]'])"));
+// WhatsApp's *bold*, _italic_ and ~strikethrough~: the marks hug the text and stand apart from the words around them.
+QString styledText(const QString &text) {
+    static const QRegularExpression marks(QStringLiteral(R"((?<![\p{L}\p{N}])([*_~])(?![\s*_~])([^\n]*?[^\s])\1(?![\p{L}\p{N}]))"),
+                                          QRegularExpression::UseUnicodePropertiesOption);
+    const auto m = marks.match(text);
+    if (!m.hasMatch()) return text.toHtmlEscaped();
+    const QString tag = m.captured(1) == "*" ? QStringLiteral("b") : m.captured(1) == "_" ? QStringLiteral("i") : QStringLiteral("s");
+    return text.left(m.capturedStart()).toHtmlEscaped() + '<' + tag + '>' + styledText(m.captured(2)) + "</" + tag + '>' +
+           styledText(text.mid(m.capturedEnd()));
+}
+
+QString richText(const QString &body, bool whatsapp = false) {
+    static const QRegularExpression url(QStringLiteral(R"((https?://|www\.)[^\s<>"]+[^\s<>".,;:!?)\]']|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)"));
+    auto plain = [whatsapp](const QString &s) { return whatsapp ? styledText(s) : s.toHtmlEscaped(); };
     QString out;
     qsizetype last = 0;
     auto it = url.globalMatch(body);
     while (it.hasNext()) {
         const auto m = it.next();
-        out += body.mid(last, m.capturedStart() - last).toHtmlEscaped();
+        out += plain(body.mid(last, m.capturedStart() - last));
         const QString link = m.captured(0);
+        if (m.captured(1).isEmpty()) {  // an email address
+            out += QStringLiteral("<a href=\"mailto:%1\">%1</a>").arg(link.toHtmlEscaped());
+            last = m.capturedEnd();
+            continue;
+        }
         const QString href = link.startsWith(QStringLiteral("www.")) ? "https://" + link : link;
         // A very long address shows shortened ("example.com/some/long/pa..."); the link itself stays whole.
         QString shown = link;
@@ -114,7 +131,7 @@ QString richText(const QString &body) {
         out += QStringLiteral("<a href=\"%1\">%2</a>").arg(href.toHtmlEscaped(), shown.toHtmlEscaped());
         last = m.capturedEnd();
     }
-    out += body.mid(last).toHtmlEscaped();
+    out += plain(body.mid(last));
     out.replace('\n', QStringLiteral("<br>"));
     return out;
 }
@@ -161,14 +178,14 @@ Hub *Hub::create(QQmlEngine *, QJSEngine *) {
 
 Hub::Hub()
     : m_threadModel({"tid", "title", "initials", "photo", "time", "preview", "unread", "service", "isGroup", "muted", "pinned",
-                     "lastPinned", "typing", "draft"},
+                     "lastPinned", "typing", "draft", "notSent"},
                     "tid"),
       m_resultModel({"key", "tid", "title", "initials", "photo", "time", "preview", "unread", "service", "isGroup", "muted", "pinned",
-                     "lastPinned", "typing", "draft"},
+                     "lastPinned", "typing", "draft", "notSent"},
                     "key"),
       m_messageModel({"key", "id", "fromMe", "kind", "html", "body", "jumbo", "time", "service", "senderName", "showName",
                       "separator", "tail", "statusText", "failed", "pending", "attachments", "reactions", "replyName",
-                      "replyBody", "unsent", "edited", "network"},
+                      "replyBody", "replyId", "newLabel", "unsent", "edited", "network"},
                      "key"),
       m_scheduledModel({"key", "id", "text", "status", "error", "service", "sendMs", "retrying"}, "key") {
     m_nam.setTransferTimeout(60000);
@@ -233,6 +250,7 @@ Hub::Hub()
         emit onlineChanged();
         // Catch up on anything missed while disconnected.
         scheduleThreads(0);
+        refreshAllScheduled();
         reportActivity();
         if (!m_tid.isEmpty()) m_messagesTimer.start();
     });
@@ -261,9 +279,11 @@ Hub::Hub()
     readConfig();
     // The glass setting is saved with the rest of the config (after reading it, so reading doesn't write it back).
     connect(Theme::instance(), &Theme::glassModeChanged, this, &Hub::writeConfig);
+    connect(Theme::instance(), &Theme::schemeModeChanged, this, &Hub::writeConfig);
+    connect(Theme::instance(), &Theme::textScaleChanged, this, &Hub::writeConfig);
 
     // Show the last inbox at once; the hub's answer replaces it when it arrives.
-    if (signedIn()) loadDrafts();
+    if (signedIn()) { loadDrafts(); loadOutbox(); }
     QFile f(cacheFile("threads.json"));
     if (signedIn() && f.open(QIODevice::ReadOnly)) applyThreads(toRows(QJsonDocument::fromJson(f.readAll())), false);
     if (signedIn()) {
@@ -281,6 +301,9 @@ void Hub::readConfig() {
     m_server = o.value("server").toString();
     m_token = o.value("session").toString();
     Theme::instance()->setGlassMode(o.value("glass").toString("auto"));
+    Theme::instance()->setSchemeMode(o.value("scheme").toString("auto"));
+    Theme::instance()->setTextScale(o.value("textScale").toDouble(1));
+    m_enterSends = o.value("enterSends").toBool(true);
 }
 
 void Hub::writeConfig() {
@@ -291,6 +314,9 @@ void Hub::writeConfig() {
     QJsonObject o{{"server", m_server}};
     if (!m_token.isEmpty()) o.insert("session", m_token);
     if (Theme::instance()->glassMode() != "auto") o.insert("glass", Theme::instance()->glassMode());
+    if (Theme::instance()->schemeMode() != "auto") o.insert("scheme", Theme::instance()->schemeMode());
+    if (Theme::instance()->textScale() != 1) o.insert("textScale", Theme::instance()->textScale());
+    if (!m_enterSends) o.insert("enterSends", false);
     f.write(QJsonDocument(o).toJson());
     f.commit();
 }
@@ -421,6 +447,14 @@ void Hub::signedOut() {
     m_linksAsked.clear();
     m_drafts.clear();
     m_draftsTimer.stop();
+    m_stash.clear();
+    for (const auto &jobs : std::as_const(m_sendQueue)) m_writes -= int(jobs.size());  // never started
+    m_sendQueue.clear();
+    m_sendingIn.clear();
+    m_allScheduled.clear();
+    emit allScheduledChanged();
+    m_recentEmoji.clear();
+    m_recentLoaded = false;
     m_typing.clear();
     m_reactionSets.clear();
     if (m_recording) stopRecording(false);
@@ -490,15 +524,17 @@ void Hub::setShowArchived(bool show) {
 
 void Hub::archiveThread(const QString &tid, bool archive) {
     // Move it between the lists at once; the hub's answer settles the real state.
+    m_undo = {tid, archive, false};
     auto &from = m_showArchived ? m_archivedThreads : m_allThreads;
     for (int i = 0; i < from.size(); ++i)
-        if (from.at(i).value("tid") == tid) { from.removeAt(i); break; }  // (archiving also unpins it, in the hub)
+        if (from.at(i).value("tid") == tid) { m_undo.pinned = from.at(i).value("pinned").toBool(); from.removeAt(i); break; }  // (archiving also unpins it, in the hub)
     m_archivedCount += archive ? 1 : -1;
     if (m_archivedCount < 0) m_archivedCount = 0;
     emit archivedChanged();
     rebuildThreadModel();
     const QString path = QStringLiteral("/api/threads/%1/%2").arg(tid, archive ? "archive" : "unarchive");
-    handle(call("POST", path, "{}"), [this](const QJsonDocument &) { scheduleThreads(0); },
+    emit notice(archive ? QStringLiteral("Archived") : QStringLiteral("Unarchived"), true);
+    handle(call("POST", path, "{}"), [this, tid](const QJsonDocument &) { scheduleThreads(0); if (tid == m_tid) refreshDetail(); },
            [this](int, const QString &e) { setError(e); scheduleThreads(0); });
 }
 
@@ -515,6 +551,9 @@ QVariantMap Hub::decorateThread(QVariantMap t) const {
     t["typing"] = m_typing.contains(tid);
     // The open chat's draft is in its message box, so the list doesn't repeat it.
     t["draft"] = tid == m_tid ? QString() : oneLine(m_drafts.value(tid), 80);
+    t["notSent"] = QString();
+    for (const auto &p : tid == m_tid ? m_pending : m_stash.value(tid))
+        if (p.value("state") == "failed") { t["notSent"] = oneLine(p.value("body").toString(), 80); break; }
     t["service"] = t.value("last_service").toString().isEmpty() ? QStringLiteral("imessage") : t.value("last_service").toString();
 
     QString preview;
@@ -619,7 +658,7 @@ void Hub::search(const QString &q) {
                                 {"tid", m.value("tid")},
                                 {"title", m.value("thread_title").toString().isEmpty() ? who : m.value("thread_title")},
                                 {"initials", QString()}, {"photo", QString()}, {"unread", 0}, {"service", QString()}, {"isGroup", false}, {"muted", false},
-                                {"pinned", false}, {"lastPinned", false}, {"typing", false}, {"draft", QString()},
+                                {"pinned", false}, {"lastPinned", false}, {"typing", false}, {"draft", QString()}, {"notSent", QString()},
                                 {"time", listTime(parseTime(m.value("sent_at")))},
                                 {"preview", (who.isEmpty() ? QString() : who.section(' ', 0, 0) + ": ") + oneLine(m.value("body").toString())}};
         }
@@ -636,9 +675,16 @@ void Hub::openThread(const QString &tid) {
         return;
     }
     ++m_generation;
+    stashPending();
     m_tid = tid;
     m_msgs.clear();
-    m_pending.clear();
+    m_pending = m_stash.take(tid);
+    m_fresh = false;
+    m_revealId = 0;
+    int unread = 0;
+    for (const auto &t : std::as_const(m_showArchived ? m_archivedThreads : m_allThreads))
+        if (t.value("tid") == tid) unread = t.value("unread").toInt();
+    resetNew(unread);
     m_hasOlder = false;
     m_loadingOlder = false;
     m_detail.clear();
@@ -676,10 +722,12 @@ void Hub::openThread(const QString &tid) {
 
 void Hub::closeThread() {
     ++m_generation;
+    stashPending();
     m_tid.clear();
     m_detail.clear();
     m_msgs.clear();
-    m_pending.clear();
+    m_revealId = 0;
+    resetNew(0);
     m_hasOlder = false;
     m_loadingOlder = false;
     m_messageModel.setRows({});
@@ -750,6 +798,9 @@ void Hub::refreshCurrent() {
             }
             if (landed) m_pending.removeAt(i);
         }
+        m_newFresh = true;
+        m_fresh = true;
+        findNew();
         applyMessages();
         saveThreadCache(tid);
     });
@@ -761,16 +812,18 @@ void Hub::loadOlder() {
     emit olderChanged();
     const int gen = m_generation;
     QUrlQuery qs;
-    qs.addQueryItem("limit", QString::number(kPage));
+    const int limit = m_revealId || m_wantNew ? 200 : kPage;  // bigger steps when looking for a message further back
+    qs.addQueryItem("limit", QString::number(limit));
     qs.addQueryItem("before", m_msgs.last().value("sent_at").toString());
-    handle(call("GET", "/api/threads/" + m_tid + "/messages?" + qs.toString(QUrl::FullyEncoded)), [this, gen](const QJsonDocument &doc) {
+    handle(call("GET", "/api/threads/" + m_tid + "/messages?" + qs.toString(QUrl::FullyEncoded)), [this, gen, limit](const QJsonDocument &doc) {
         if (gen != m_generation) return;
         QList<QVariantMap> older = toRows(doc);
         std::reverse(older.begin(), older.end());
         m_msgs << older;
-        m_hasOlder = older.size() >= kPage;
+        m_hasOlder = older.size() >= limit;
         m_loadingOlder = false;
         emit olderChanged();
+        findNew();
         applyMessages();
     }, [this, gen](int, const QString &) {
         if (gen != m_generation) return;
@@ -843,7 +896,7 @@ void Hub::applyMessages() {
             {"id", m.value("id")},
             {"fromMe", fromMe},
             {"kind", m.value("kind").toString().isEmpty() ? QStringLiteral("text") : m.value("kind").toString()},
-            {"html", richText(body)},
+            {"html", richText(body, m.value("service").toString() == "whatsapp")},
             {"body", body},
             {"jumbo", jumboEmoji(body.trimmed()) && m.value("attachments").toList().isEmpty() && m.value("reply_to_body").isNull()},
             {"time", clockText(times.at(i))},
@@ -859,6 +912,9 @@ void Hub::applyMessages() {
             {"reactions", m.value("reactions").toList()},
             {"replyName", m.value("reply_to_from_me").toBool() ? QStringLiteral("You") : m.value("reply_to_name").toString()},
             {"replyBody", oneLine(m.value("reply_to_body").toString(), 120)},
+            {"replyId", m.value("reply_to_id").toLongLong()},
+            {"newLabel", m_newId && !pending && m.value("id").toLongLong() == m_newId
+                             ? (m_newCount == 1 ? QStringLiteral("1 new message") : QStringLiteral("%1 new messages").arg(m_newCount)) : QString()},
             {"unsent", m.value("unsent").toBool()},
             {"edited", !m.value("edited_at").toString().isEmpty()},
             {"network", m.value("service").toString() == "whatsapp" ? QStringLiteral("whatsapp") : QStringLiteral("apple")},
@@ -866,6 +922,11 @@ void Hub::applyMessages() {
         rows << row;
     }
     m_messageModel.setRows(rows);
+    int newRow = -1;
+    for (int i = 0; i < rows.size() && newRow < 0; ++i)
+        if (!rows.at(i).value("newLabel").toString().isEmpty()) newRow = i;
+    if (newRow != m_newRow) { m_newRow = newRow; emit newChanged(); }
+    if (m_wantNew) jumpToNew();
     if (m_revealId) tryReveal();
 }
 
@@ -990,6 +1051,7 @@ void Hub::tryReveal() {
             emit revealRequested(i, id);
             return;
         }
+    if (!m_fresh) return;  // just opened: the newest page is on its way
     if (m_hasOlder && !m_loadingOlder) loadOlder();
     else if (!m_hasOlder && !m_loadingOlder) m_revealId = 0;  // not in this conversation any more
 }
@@ -1000,6 +1062,9 @@ void Hub::setWindowActive(bool a) {
     emit windowActiveChanged();
     reportActivity();
     if (a && !m_tid.isEmpty()) {
+        // What came in while the window was in the background gets the "new messages" line too.
+        for (const auto &t : std::as_const(m_allThreads))
+            if (t.value("tid") == m_tid && t.value("unread").toInt() > 0) { resetNew(t.value("unread").toInt()); m_messagesTimer.start(); }
         markRead(m_tid);
         Platform::instance()->withdraw(m_tid);  // clear this chat's notification once it is on screen
     }
@@ -1036,7 +1101,7 @@ void Hub::send(const QString &textIn, int conversationId, int replyToId) {
     const QString text = textIn.trimmed();
     if (text.isEmpty() || m_tid.isEmpty()) return;
     static int counter = 0;
-    QVariantMap p{{"localKey", "p" + QString::number(++counter)}, {"from_me", true}, {"kind", "text"}, {"body", text},
+    QVariantMap p{{"localKey", "p" + QString::number(QDateTime::currentMSecsSinceEpoch()) + '-' + QString::number(++counter)}, {"from_me", true}, {"kind", "text"}, {"body", text},
                   {"sent_at", isoNow()}, {"state", "sending"}, {"service", serviceFor(m_detail, conversationId)},
                   {"created", QDateTime::currentMSecsSinceEpoch()}, {"conversationId", conversationId},
                   {"replyToId", replyToId}, {"afterId", newestId()}};
@@ -1049,18 +1114,22 @@ void Hub::send(const QString &textIn, int conversationId, int replyToId) {
     if (conversationId) body.insert("conversationId", conversationId);
     if (replyToId) body.insert("replyToId", replyToId);
     const QString key = p.value("localKey").toString();
-    const int gen = m_generation;
-    auto mark = [this, key, gen](const QString &state) {
-        if (gen != m_generation) return;
-        for (auto &x : m_pending)
-            if (x.value("localKey") == key) { x["state"] = state; x["created"] = QDateTime::currentMSecsSinceEpoch(); }
-        applyMessages();
-    };
-    ++m_writes;
     const QString tid = m_tid;
-    handle(call("POST", "/api/threads/" + m_tid + "/send", QJsonDocument(body).toJson()),
-           [this, mark, tid](const QJsonDocument &) { --m_writes; mark("sent"); m_messagesTimer.start(); emit sendResult(tid, true, {}); },
-           [this, mark, tid](int, const QString &e) { --m_writes; mark("failed"); setError(e); emit sendResult(tid, false, e); });
+    queueSend(tid, [this, tid, key, json = QJsonDocument(body).toJson()] {
+        handle(call("POST", "/api/threads/" + tid + "/send", json),
+               [this, tid, key](const QJsonDocument &) {
+                   setPendingState(tid, key, "sent");
+                   if (tid == m_tid) m_messagesTimer.start();
+                   sendDone(tid);
+                   emit sendResult(tid, true, {});
+               },
+               [this, tid, key](int, const QString &e) {
+                   setPendingState(tid, key, "failed");
+                   setError(e);
+                   sendDone(tid);
+                   emit sendResult(tid, false, e);
+               });
+    });
 }
 
 // Move a chat to the top of the inbox with what I just sent, before the hub confirms it.
@@ -1114,6 +1183,7 @@ void Hub::retry(const QString &localKey) {
         const QVariantMap p = m_pending.at(i);
         if (p.value("localKey") != localKey || p.value("state") != "failed") continue;
         m_pending.removeAt(i);
+        saveOutbox();
         if (p.value("isFile").toBool()) {
             uploadFile(p.value("path").toString(), p.value("conversationId").toInt(), p.value("caption").toString(), p.value("voice").toBool());
             applyMessages();
@@ -1142,17 +1212,33 @@ void Hub::sendFiles(const QList<QUrl> &files, int conversationId, const QString 
 
 void Hub::uploadFile(const QString &path, int conversationId, const QString &caption, bool voice) {
     static int counter = 0;
-    static QMimeDatabase mimes;
-    QFileInfo fi(path);
-    auto *file = new QFile(path);
-    if (!file->open(QIODevice::ReadOnly)) { delete file; setError("Could not read " + fi.fileName()); return; }
+    const QFileInfo fi(path);
+    if (!fi.isReadable()) { setError("Could not read " + fi.fileName()); return; }
 
-    const QString key = "f" + QString::number(++counter);
+    const QString key = "f" + QString::number(QDateTime::currentMSecsSinceEpoch()) + '-' + QString::number(++counter);
     const QString label = voice ? QString::fromUtf8("\U0001F3A4 Voice message") : QString::fromUtf8("\U0001F4CE ") + fi.fileName();
     m_pending.prepend({{"localKey", key}, {"from_me", true}, {"kind", "text"}, {"body", caption.isEmpty() ? label : label + '\n' + caption},
                        {"sent_at", isoNow()}, {"state", "sending"}, {"service", serviceFor(m_detail, conversationId)},
                        {"created", QDateTime::currentMSecsSinceEpoch()}, {"conversationId", conversationId},
                        {"isFile", true}, {"path", path}, {"caption", caption}, {"voice", voice}, {"afterId", newestId()}});
+    const QString tid = m_tid;
+    queueSend(tid, [this, tid, p = m_pending.first()] { startUpload(tid, p); });
+}
+
+void Hub::startUpload(const QString &tid, const QVariantMap &p) {
+    static QMimeDatabase mimes;
+    const QString key = p.value("localKey").toString(), path = p.value("path").toString(), caption = p.value("caption").toString();
+    const int conversationId = p.value("conversationId").toInt();
+    const bool voice = p.value("voice").toBool();
+    const QFileInfo fi(path);
+    auto *file = new QFile(path);
+    if (!file->open(QIODevice::ReadOnly)) {  // moved or deleted since it was added
+        delete file;
+        setPendingState(tid, key, "failed");
+        setError("Could not read " + fi.fileName());
+        sendDone(tid);
+        return;
+    }
 
     auto *multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     auto field = [multi](const char *name, const QByteArray &value) {  // fields first: the hub reads them before the file
@@ -1174,18 +1260,18 @@ void Hub::uploadFile(const QString &path, int conversationId, const QString &cap
     file->setParent(multi);
     multi->append(filePart);
 
-    QNetworkReply *reply = m_nam.post(request("/api/threads/" + m_tid + "/send-file"), multi);
+    QNetworkReply *reply = m_nam.post(request("/api/threads/" + tid + "/send-file"), multi);
     multi->setParent(reply);
-    const int gen = m_generation;
-    auto mark = [this, key, gen](const QString &state) {
-        if (gen != m_generation) return;
-        for (auto &x : m_pending)
-            if (x.value("localKey") == key) { x["state"] = state; x["created"] = QDateTime::currentMSecsSinceEpoch(); }
-        applyMessages();
-    };
-    ++m_writes;
-    handle(reply, [this, mark](const QJsonDocument &) { --m_writes; mark("sent"); m_messagesTimer.start(); scheduleThreads(1500); },
-           [this, mark](int, const QString &e) { --m_writes; mark("failed"); setError(e); });
+    handle(reply, [this, tid, key](const QJsonDocument &) {
+        setPendingState(tid, key, "sent");
+        if (tid == m_tid) m_messagesTimer.start();
+        scheduleThreads(1500);
+        sendDone(tid);
+    }, [this, tid, key](int, const QString &e) {
+        setPendingState(tid, key, "failed");
+        setError(e);
+        sendDone(tid);
+    });
 }
 
 QList<QUrl> Hub::pasteFiles() {
@@ -1312,7 +1398,7 @@ void Hub::openAttachment(qint64 id, const QString &filename) {
 
 void Hub::copyText(const QString &text) { QGuiApplication::clipboard()->setText(text); }
 
-QString Hub::linkHtml(const QString &text) const { return richText(text); }
+QString Hub::linkHtml(const QString &text, bool whatsapp) const { return richText(text, whatsapp); }
 
 void Hub::openLink(const QString &url) {
     const QUrl u(url);
@@ -1347,7 +1433,8 @@ void Hub::pinThread(const QString &tid, bool pin) {
     sortThreads();
     rebuildThreadModel();
     handle(call("POST", QStringLiteral("/api/threads/%1/%2").arg(tid, pin ? "pin" : "unpin"), "{}"),
-           [this](const QJsonDocument &) { scheduleThreads(0); }, [this](int, const QString &e) { setError(e); scheduleThreads(0); });
+           [this, tid](const QJsonDocument &) { scheduleThreads(0); if (tid == m_tid) refreshDetail(); },
+           [this](int, const QString &e) { setError(e); scheduleThreads(0); });
 }
 
 void Hub::muteThread(const QString &tid, bool mute, int hours) {
@@ -1572,9 +1659,11 @@ void Hub::onLive(const QString &text) {
     } else if (type == "conversation-updated") {
         scheduleThreads(1500);
     } else if (type == "scheduled") {
+        refreshAllScheduled();
         if (ev.value("tid").toString() == m_tid) { refreshScheduled(); m_messagesTimer.start(); }
     } else if (type == "refresh" || type == "send-request") {  // send-request: Claude asked to send, or one was decided
         if (type == "send-request") refreshApprovals();
+        else refreshAllScheduled();
         scheduleThreads(1500);
         if (!m_tid.isEmpty()) m_messagesTimer.start();
     }
