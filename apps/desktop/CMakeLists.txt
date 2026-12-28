@@ -23,11 +23,14 @@ else()
   set(PLATFORM_SOURCES src/platform_linux.cpp)
 endif()
 qt_standard_project_setup(REQUIRES 6.5)
+if(Qt6_VERSION VERSION_LESS 6.9)
+  message(WARNING "Qt ${Qt6_VERSION} does not pick the color emoji font by itself: emoji may be missing. Use Qt 6.9 or later.")
+endif()
 
 qt_add_executable(message-hub
   src/main.cpp
   src/app.h
-  src/hub.h src/hub.cpp src/compose.cpp src/approvals.cpp src/linkpreviews.cpp src/imageviewer.cpp src/extras.cpp
+  src/hub.h src/hub.cpp src/compose.cpp src/approvals.cpp src/linkpreviews.cpp src/imageviewer.cpp src/extras.cpp src/ai.cpp
   src/theme.h src/theme.cpp
   src/listmodel.h src/listmodel.cpp
   src/searchassist.h src/searchassist.cpp
@@ -78,6 +81,7 @@ qt_add_qml_module(message-hub
     qml/DetailsPanel.qml
     qml/EmojiPicker.qml
     qml/JumpPill.qml
+    qml/AiResults.qml
     qml/ScrollThumb.qml
     qml/ResizeEdges.qml
   RESOURCES

@@ -197,6 +197,8 @@ Item {
                             width: Math.max(40, Math.round(lw * k))
                             height: Math.max(40, Math.round(lh * k))
                             property int attempt: 0
+                            Accessible.role: Accessible.Graphic
+                            Accessible.name: a.description || a.filename || "Photo"
                             Connections {
                                 target: photo
                                 function onStatusChanged() { if (photo.status === Image.Ready) Hub.noteImageSize(imgItem.a.id, photo.natural.width, photo.natural.height); }

@@ -38,6 +38,7 @@ Rectangle {
         } else return;
         c.stopTyping();
         input.clear();
+        c.suggestions = [];
         Hub.setDraft(c.draftTid, "");
         c.sent();
     }
@@ -59,6 +60,31 @@ Rectangle {
     }
     function unstage(i) { const next = c.staged.slice(); next.splice(i, 1); c.staged = next; }
 
+    // ---- reply suggestions from the hub's AI: they only fill the box, nothing is sent until Send ----
+    property var suggestions: []
+    property bool suggesting: false
+    function suggest() {
+        if (c.suggesting || !Hub.currentTid) return;
+        c.suggesting = true;
+        Hub.suggestReplies();
+    }
+    function useSuggestion(t) {
+        // Edited in place rather than replaced, so Ctrl+Z brings back what was typed.
+        input.remove(0, input.length);
+        input.insert(0, t);
+        input.cursorPosition = input.length;
+        c.suggestions = [];
+        c.focusInput();
+    }
+    Connections {
+        target: Hub
+        function onSuggestionsReady(tid, replies) {
+            if (tid !== Hub.currentTid) return;
+            c.suggesting = false;
+            c.suggestions = replies;
+        }
+    }
+
     // ---- drafts: each chat keeps what was typed in it ----
     property string draftTid: ""
     property bool loadingDraft: false
@@ -68,6 +94,8 @@ Rectangle {
         c.stopTyping();
         if (Hub.recording) Hub.stopRecording(false);
         c.staged = [];
+        c.suggestions = [];
+        c.suggesting = false;
         c.draftTid = Hub.currentTid;
         c.loadingDraft = true;
         input.text = Hub.draft(c.draftTid);
@@ -281,6 +309,50 @@ Rectangle {
             }
         }
 
+        Flow {
+            visible: c.suggestions.length > 0
+            x: 14
+            width: parent.width - 28
+            spacing: 6
+            Repeater {
+                model: c.suggestions
+                delegate: Rectangle {
+                    id: idea
+                    required property string modelData
+                    width: ideaText.width + 24
+                    height: ideaText.height + 14
+                    radius: 15
+                    color: ideaMa.containsMouse ? Theme.ctrlSel : Theme.ctrl
+                    border.width: 1
+                    border.color: Theme.border
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Use reply: " + modelData
+                    TextMetrics { id: ideaSize; font: ideaText.font; text: idea.modelData }
+                    Text {
+                        id: ideaText
+                        x: 12
+                        y: 7
+                        width: Math.min(Math.ceil(ideaSize.advanceWidth) + 2, col.width - 52)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: idea.modelData
+                        color: Theme.text
+                        font.pixelSize: 13
+                    }
+                    MouseArea { id: ideaMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: c.useSuggestion(idea.modelData) }
+                }
+            }
+            Text {
+                height: 30
+                verticalAlignment: Text.AlignVCenter
+                leftPadding: 4
+                text: "Hide"
+                color: Theme.accent
+                font.pixelSize: 12
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: c.suggestions = [] }
+            }
+        }
+
         Item {
             width: parent.width
             height: field.height
@@ -298,9 +370,41 @@ Rectangle {
                 MouseArea { id: attachMa; anchors.fill: parent; hoverEnabled: true; onClicked: Hub.pickFile(c.conversationId) }
             }
 
+            // Suggest replies (only when the hub has its AI features on).
+            Rectangle {
+                id: suggestBtn
+                visible: Hub.aiOn
+                anchors.left: attach.right
+                anchors.leftMargin: 6
+                anchors.bottom: attach.bottom
+                width: 28
+                height: 28
+                radius: 14
+                color: suggestMa.containsMouse && !c.suggesting ? Qt.darker(Theme.ctrl, 1.2) : Theme.ctrl
+                Accessible.role: Accessible.Button
+                Accessible.name: c.suggesting ? "Thinking of replies" : "Suggest replies"
+                Glyph {
+                    id: star
+                    anchors.centerIn: parent
+                    name: "sparkle"
+                    width: 16
+                    height: 16
+                    stroke: 1.4
+                    color: c.suggesting ? Theme.accent : Theme.text2
+                    SequentialAnimation on opacity {
+                        running: c.suggesting
+                        loops: Animation.Infinite
+                        onStopped: star.opacity = 1
+                        NumberAnimation { from: 1; to: 0.3; duration: 500 }
+                        NumberAnimation { from: 0.3; to: 1; duration: 500 }
+                    }
+                }
+                MouseArea { id: suggestMa; anchors.fill: parent; hoverEnabled: true; onClicked: c.suggest() }
+            }
+
             Rectangle {
                 id: field
-                anchors.left: attach.right
+                anchors.left: suggestBtn.visible ? suggestBtn.right : attach.right
                 anchors.leftMargin: 10
                 anchors.right: parent.right
                 anchors.rightMargin: 14

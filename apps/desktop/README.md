@@ -71,8 +71,9 @@ New features go into the shared code; something that can only exist on one syste
   yours again takes it away), Reply, Copy and its attachments. **React** and **Reply** also show beside the message
   under the pointer.
 - **Typing**: three dots at the bottom of the chat while someone types (with their name in groups, or *recording
-  audio*), and *typing...* in the list. The app sends your own typing indicator too, and while its window is in front
-  WhatsApp shows you online, as the web app does.
+  audio*), and *typing...* in the list. The app sends your own typing indicator too. WhatsApp shows you online
+  only while you type in a WhatsApp chat, not for having the app open; in return, WhatsApp passes on other people's
+  typing only during that time (iMessage is not affected).
 - **Drafts**: text you haven't sent stays in each chat's box when you switch chats or quit, and the list shows it as
   *Draft:*.
 - Live updates over the hub's WebSocket and desktop notifications for new messages. Clicking one opens the chat.
@@ -122,6 +123,9 @@ New features go into the shared code; something that can only exist on one syste
   messages are unread, and pointing at a message shows when it was sent.
 - **Notifications on Linux** go away when the chat is read on another device. A reply typed into one that can't be sent
   is kept as that chat's draft.
+- **AI** (when the hub has it [set up](../../README.md#ai-features)): a search also shows messages that match **by
+  meaning**, and **Ask AI** answers it with links to the messages it used. The star beside the message box suggests three
+  replies, which only fill the box. The photo viewer shows what the hub's AI saw in a photo.
 - **Preferences** (gear menu, or **Ctrl+,**): light, dark or automatic, the size of message text, window glass, and
   whether Enter sends or starts a new line. **Ctrl+/** lists the keyboard shortcuts.
 - **Liquid Glass, optional**: see [Glass](#glass).
@@ -215,7 +219,7 @@ screenshots are attached to the run (`screenshots-linux`, `screenshots-win`).
 
 ## Build from source
 
-Needs Qt 6.5 or newer (Quick, Network, WebSockets, DBus, ShaderTools, and the Image Formats plugins for WebP), CMake and a C++20 compiler.
+Needs Qt 6.5 or newer, and 6.9 or newer for color emoji (Quick, Network, WebSockets, DBus, ShaderTools, and the Image Formats plugins for WebP), CMake and a C++20 compiler.
 On Arch: `pacman -S qt6-declarative qt6-websockets qt6-shadertools qt6-imageformats cmake ninja`.
 
 ```sh

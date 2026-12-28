@@ -220,16 +220,48 @@ private:
     QTimer m_statusTimer;
     QNetworkReply *m_statusReply = nullptr;
 
+    // ---- ai.cpp ----
+    Q_PROPERTY(bool aiOn READ aiOn NOTIFY aiUsageChanged)  // the hub's AI features are set up
+    // Messages that match the search by meaning: [{ tid, title, time, text, messageId }], and how the search is going.
+    Q_PROPERTY(QVariantList aiHits READ aiHits NOTIFY aiSearchChanged)
+    Q_PROPERTY(bool aiSearching READ aiSearching NOTIFY aiSearchChanged)
+    Q_PROPERTY(QString aiSearchError READ aiSearchError NOTIFY aiSearchChanged)
+    // The answer to the search as a question: { text, model, error, sources: [{ n, ...as aiHits }] }, empty for none.
+    Q_PROPERTY(QVariantMap aiAnswer READ aiAnswer NOTIFY aiAnswerChanged)
+    Q_PROPERTY(bool aiAsking READ aiAsking NOTIFY aiAnswerChanged)
+public:
+    bool aiOn() const { return !m_aiUsage.isEmpty(); }
+    QVariantList aiHits() const { return m_aiHits; }
+    bool aiSearching() const { return m_aiSearching; }
+    QString aiSearchError() const { return m_aiSearchError; }
+    QVariantMap aiAnswer() const { return m_aiAnswer; }
+    bool aiAsking() const { return m_aiAsking; }
+    Q_INVOKABLE void askAi();  // answers what is in the search box
+    // Three replies in my style for the open chat: suggestionsReady(). Nothing is sent.
+    Q_INVOKABLE void suggestReplies();
+private:
+    void aiFilterChanged();    // the search box changed: old results go, new ones come after a pause in typing
+    void aiSearch();
+    QVariantMap aiHit(const QJsonObject &o) const;
+    static QString shortTime(const QVariant &iso);
+    QNetworkReply *callAi(const QByteArray &verb, const QString &path, const QByteArray &body = {});
+    QVariantList m_aiHits;
+    bool m_aiSearching = false;
+    QString m_aiSearchError;
+    QVariantMap m_aiAnswer;
+    bool m_aiAsking = false;
+    QTimer m_aiTimer;
+
     // ---- extras.cpp ----
     // Every message waiting to be sent, in all chats: [{ id, tid, title, text, service, status, error, sendMs }].
     Q_PROPERTY(QVariantList allScheduled READ allScheduled NOTIFY allScheduledChanged)
     // Messages that were unread when the open chat was opened: how many, and whether the first of them is loaded.
     Q_PROPERTY(int newCount READ newCount NOTIFY newChanged)
     Q_PROPERTY(int newRow READ newRow NOTIFY newChanged)  // row of the first new message, -1 while it isn't loaded
-    // Enter sends the message (Shift+Enter for a new line); off: Enter makes a new line and Ctrl+Enter sends.
     // The window's size last time (and whether it was maximized), kept in the config.
     Q_PROPERTY(QSize windowSize READ windowSize CONSTANT)
     Q_PROPERTY(bool windowMaximized READ windowMaximized CONSTANT)
+    // Enter sends the message (Shift+Enter for a new line); off: Enter makes a new line and Ctrl+Enter sends.
     Q_PROPERTY(bool enterSends READ enterSends WRITE setEnterSends NOTIFY enterSendsChanged)
 public:
     QVariantList allScheduled() const { return m_allScheduled; }
@@ -287,6 +319,9 @@ private:
     bool m_recentLoaded = false;
 
 signals:
+    void aiSearchChanged();
+    void aiAnswerChanged();
+    void suggestionsReady(const QString &tid, const QStringList &replies);  // empty when it did not work (see notice)
     void allScheduledChanged();
     void newChanged();
     void enterSendsChanged();
@@ -356,7 +391,6 @@ private:
     void sortThreads();
     void redecorateThreads();
     void uploadFile(const QString &path, int conversationId, const QString &caption, bool voice);
-    void reportActivity();
     void loadDrafts();
     void loadReactions();
     void dropTyping(const QString &tid, const QString &who = {});
@@ -424,7 +458,6 @@ private:
     struct Typist { QString who; QString name; bool audio; qint64 until; };
     QHash<QString, QList<Typist>> m_typing;  // tid -> who is typing there
     QTimer m_typingSweep;
-    QTimer m_activityTimer;     // repeats "this app is in use" for WhatsApp's online status
     QHash<QString, QString> m_drafts;
     QTimer m_draftsTimer;       // coalesces writes of drafts.json
     bool m_recording = false;

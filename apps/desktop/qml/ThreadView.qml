@@ -269,6 +269,8 @@ Item {
                 const m = Hub.messages.get(i);
                 const id = Number(m.id) || 0;
                 if (!far) { if (id) { seenId = id; break; } continue; }
+                // Opened further up (a search result): nothing has come in since yet.
+                if (id && !seenId) { seenId = id; break; }
                 if (id && id <= seenId) break;
                 if (id && !m.fromMe && m.kind !== "system") ++n;
             }

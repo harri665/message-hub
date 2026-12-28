@@ -291,6 +291,11 @@ Rectangle {
                     onClicked: { side.open(tid); Hub.revealMessage(Number(key.slice(1))); }
                 }
             }
+            AiResults {
+                width: list.width
+                visible: Hub.aiOn && Hub.filter.trim().length >= 3
+                onOpened: (tid, messageId) => { side.open(tid); Hub.revealMessage(messageId); }
+            }
         }
     }
 }

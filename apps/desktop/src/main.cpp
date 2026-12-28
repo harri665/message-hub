@@ -1,3 +1,4 @@
+#include <QDateTime>
 #include <QDir>
 #include <QFont>
 #include <QGuiApplication>
@@ -258,8 +259,14 @@ void App::dev(const QString &cmd) {
         const QPointF p(arg.section(' ', 1, 1).toDouble(), arg.section(' ', 2, 2).toDouble());
         const QPointF q = what == "drag" ? QPointF(arg.section(' ', 3, 3).toDouble(), arg.section(' ', 4, 4).toDouble()) : p;
         const auto button = what == "right" ? Qt::RightButton : Qt::LeftButton;
-        auto post = [w](QEvent::Type t, QPointF at, Qt::MouseButton b, Qt::MouseButtons held) {
-            QCoreApplication::postEvent(w, new QMouseEvent(t, at, w->mapToGlobal(at), b, held, Qt::NoModifier));
+        // Spread over time, with timestamps, as from a real mouse: lists tell a click from a drag by them.
+        int at = 0;
+        auto post = [&at, w](QEvent::Type t, QPointF pos, Qt::MouseButton b, Qt::MouseButtons held) {
+            QTimer::singleShot(at += 15, w, [=] {
+                QMouseEvent e(t, pos, w->mapToGlobal(pos), b, held, Qt::NoModifier);
+                e.setTimestamp(quint64(QDateTime::currentMSecsSinceEpoch()));
+                QCoreApplication::sendEvent(w, &e);
+            });
         };
         post(QEvent::MouseMove, p, Qt::NoButton, Qt::NoButton);
         if (what == "move") return;

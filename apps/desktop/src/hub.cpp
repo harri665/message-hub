@@ -204,6 +204,9 @@ Hub::Hub()
     m_searchTimer.setSingleShot(true);
     m_searchTimer.setInterval(250);
     connect(&m_searchTimer, &QTimer::timeout, this, [this] { search(m_filter); });
+    m_aiTimer.setSingleShot(true);
+    m_aiTimer.setInterval(600);  // as the web app: a pause in typing, not every key
+    connect(&m_aiTimer, &QTimer::timeout, this, &Hub::aiSearch);
     m_reconnect.setSingleShot(true);
     connect(&m_reconnect, &QTimer::timeout, this, &Hub::connectLive);
     m_clock.setInterval(60000);
@@ -227,8 +230,6 @@ Hub::Hub()
         if (m_typing.isEmpty()) m_typingSweep.stop();
         if (changed) { redecorateThreads(); emit typingChanged(); }
     });
-    m_activityTimer.setInterval(30000);
-    connect(&m_activityTimer, &QTimer::timeout, this, &Hub::reportActivity);
     m_draftsTimer.setSingleShot(true);
     m_draftsTimer.setInterval(500);
     connect(&m_draftsTimer, &QTimer::timeout, this, [this] {
@@ -253,7 +254,6 @@ Hub::Hub()
         // Catch up on anything missed while disconnected.
         scheduleThreads(0);
         refreshAllScheduled();
-        reportActivity();
         if (!m_tid.isEmpty()) m_messagesTimer.start();
     });
     connect(&m_ws, &QWebSocket::disconnected, this, [this] {
@@ -464,6 +464,9 @@ void Hub::signedOut() {
     emit allScheduledChanged();
     m_recentEmoji.clear();
     m_recentLoaded = false;
+    m_aiUsage.clear();  // the next hub may have no AI features
+    emit aiUsageChanged();
+    aiFilterChanged();
     m_typing.clear();
     m_reactionSets.clear();
     if (m_recording) stopRecording(false);
@@ -649,10 +652,13 @@ void Hub::rebuildThreadModel() {
     m_threadModel.setRows(rows);
 }
 
+QString Hub::shortTime(const QVariant &iso) { return listTime(parseTime(iso)); }
+
 void Hub::setFilter(const QString &f) {
     if (f == m_filter) return;
     m_filter = f;
     emit filterChanged();
+    aiFilterChanged();
     rebuildThreadModel();
     if (f.trimmed().size() >= 2) m_searchTimer.start();
     else {
@@ -734,7 +740,6 @@ void Hub::openThread(const QString &tid) {
     markRead(tid);
     redecorateThreads();  // the list shows drafts of every chat but the open one
     emit typingChanged();
-    reportActivity();
 }
 
 void Hub::closeThread() {
@@ -752,7 +757,6 @@ void Hub::closeThread() {
     emit currentChanged();
     emit olderChanged();
     emit typingChanged();
-    reportActivity();
 }
 
 void Hub::releaseView() {
@@ -1077,7 +1081,6 @@ void Hub::setWindowActive(bool a) {
     if (a == m_windowActive) return;
     m_windowActive = a;
     emit windowActiveChanged();
-    reportActivity();
     if (a && !m_tid.isEmpty()) {
         // What came in while the window was in the background gets the "new messages" line too.
         for (const auto &t : std::as_const(m_allThreads))
@@ -1527,17 +1530,6 @@ void Hub::dropTyping(const QString &tid, const QString &who) {
     if (it->isEmpty()) m_typing.erase(it);
     redecorateThreads();
     if (tid == m_tid) emit typingChanged();
-}
-
-// While the window is in front, the hub shows this device online on WhatsApp (and asks WhatsApp for typing in the open chat).
-void Hub::reportActivity() {
-    const bool active = m_windowActive && signedIn();
-    if (active) { if (!m_activityTimer.isActive()) m_activityTimer.start(); }
-    else m_activityTimer.stop();
-    if (m_ws.state() != QAbstractSocket::ConnectedState) return;
-    QJsonObject o{{"type", "activity"}, {"active", active}};
-    o.insert("tid", m_tid.isEmpty() ? QJsonValue() : QJsonValue(m_tid));
-    m_ws.sendTextMessage(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
 void Hub::loadDrafts() {

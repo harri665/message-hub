@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 env:
-  QT_VERSION: 6.8.3
+  # 6.9 or later: older versions draw emoji in black and white, or as striped boxes, when another font comes first.
+  QT_VERSION: 6.10.3
   VELOPACK_VERSION: 1.2.161
   PACK_ID: MessageHub
 

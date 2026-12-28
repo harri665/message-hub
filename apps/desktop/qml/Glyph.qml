@@ -149,6 +149,15 @@ Canvas {
             ctx.moveTo(w * 0.5, h * 0.76); ctx.lineTo(w * 0.5, h * 0.92);
             ctx.stroke();
             break;
+        case "sparkle":  // a four-pointed star: AI
+            ctx.moveTo(w * 0.5, h * 0.1);
+            ctx.quadraticCurveTo(w * 0.56, h * 0.44, w * 0.9, h * 0.5);
+            ctx.quadraticCurveTo(w * 0.56, h * 0.56, w * 0.5, h * 0.9);
+            ctx.quadraticCurveTo(w * 0.44, h * 0.56, w * 0.1, h * 0.5);
+            ctx.quadraticCurveTo(w * 0.44, h * 0.44, w * 0.5, h * 0.1);
+            ctx.closePath();
+            ctx.stroke();
+            break;
         case "clock":
             ctx.arc(w / 2, h / 2, w * 0.42, 0, Math.PI * 2);
             ctx.moveTo(w * 0.5, h * 0.26); ctx.lineTo(w * 0.5, h * 0.5); ctx.lineTo(w * 0.67, h * 0.6);

@@ -54,7 +54,7 @@ FocusScope {
         const m = Hub.messages;
         for (let i = m.count - 1; i >= 0; --i) {  // the model runs newest first
             for (const a of (m.get(i).attachments || []))
-                if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, filename: a.filename || "", mime: a.mime || "", width: a.width || 0, height: a.height || 0 });
+                if ((a.mime || "").startsWith("image/")) list.push({ id: a.id, filename: a.filename || "", mime: a.mime || "", description: a.description || "", width: a.width || 0, height: a.height || 0 });
         }
         openItems(list, id);
     }
@@ -267,9 +267,17 @@ FocusScope {
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height - 38
-        visible: v.items.length > 1
-        text: (v.index + 1) + " of " + v.items.length
+        y: parent.height - 14 - height
+        width: Math.min(implicitWidth, parent.width - 60)
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        // What the hub's AI saw in the photo, when it has described it.
+        readonly property string about: v.item && v.item.description ? v.item.description : ""
+        visible: text.length > 0
+        text: (v.items.length > 1 ? (v.index + 1) + " of " + v.items.length : "") + (about && v.items.length > 1 ? "\n" : "") + about
         color: Qt.rgba(1, 1, 1, 0.7)
         font.pixelSize: 12
     }
