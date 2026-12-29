@@ -38,7 +38,7 @@ runs on. Both apps are built from the same commit and released together under on
 | Window buttons | macOS traffic lights, top-left | Windows 11 minimize / maximize / close, top-right (Snap Layouts on the maximize button); the settings gear moves to the top-left |
 | Dark / light | MacShell's setting, else the desktop's | Windows' setting |
 | Accent colour, 24-hour clock | from MacShell | macOS blue, 12-hour |
-| Notifications, click to open the chat | desktop notifications (D-Bus) | Windows notifications from the tray icon |
+| Notifications, click to open the chat | desktop notifications (D-Bus), with the sender's photo, *Mark as Read*, and a reply box where the desktop has one (KDE Plasma, for example) | Windows notifications from the tray icon |
 | File picker | the desktop's (XDG portal) | Windows' file dialog |
 | Window glass | Hyprland + hyprglass (MacShell) | Windows 11 acrylic (22H2 and later) |
 | *Automatic* glass means | on while MacShell uses Liquid Glass | on while Windows' transparency effects are on |
@@ -71,8 +71,9 @@ New features go into the shared code; something that can only exist on one syste
   yours again takes it away), Reply, Copy and its attachments. **React** and **Reply** also show beside the message
   under the pointer.
 - **Typing**: three dots at the bottom of the chat while someone types (with their name in groups, or *recording
-  audio*), and *typing...* in the list. The app sends your own typing indicator too, and while its window is in front
-  WhatsApp shows you online, as the web app does.
+  audio*), and *typing...* in the list. The app sends your own typing indicator too. WhatsApp shows you online
+  only while you type in a WhatsApp chat, not for having the app open; in return, WhatsApp passes on other people's
+  typing only during that time (iMessage is not affected).
 - **Drafts**: text you haven't sent stays in each chat's box when you switch chats or quit, and the list shows it as
   *Draft:*.
 - Live updates over the hub's WebSocket and desktop notifications for new messages. Clicking one opens the chat.
@@ -103,11 +104,37 @@ New features go into the shared code; something that can only exist on one syste
 - **Follows MacShell's theme while it runs**: dark/light mode, accent colour, the Open Runde font and the 24-hour
   clock are read from `~/.config/macdock/settings.json` and `~/.config/macbar/settings.json`. The window, window buttons and
   colours match MacShell's own app windows. Without MacShell it follows the desktop's dark/light setting.
+- **Unread messages**: opening a chat shows a line above the first new message, and an *unread* button jumps to it when
+  it is further up. While you are scrolled up, a button at the bottom counts what has come in and jumps to the latest.
+  Right-click a chat for **Mark as Unread** (only in the hub: the phone and WhatsApp aren't told; needs a hub with
+  `POST /api/threads/:tid/unread`).
+- **Unsent messages are kept**: a message that fails stays in its chat with *Click to Try Again*, also after switching
+  chats or restarting, and the list says *Not sent:*. Messages and files in one chat go out one at a time, in order.
+- **Conversation details** (the **i** at the top right, or **Ctrl+I**): the people (click one to copy the address),
+  mute, pin, archive, and every photo, video, link and file shared in the chat; a date there shows the message.
+- **Their time**: set someone's time zone in the details, and the chat header shows what time it is for them ("3:41 AM
+  there (tomorrow)"). The hub keeps it, so the web app shows it too. Needs a hub with `/api/time-zones`.
+- **Finding things**: clicking a search result or the quote in a reply shows that message in its chat; the magnifying
+  glass above a chat (or **Ctrl+Shift+F**) searches only that chat.
+- **Emoji picker**: the smiley in the message box (or **Ctrl+E**), with search and the ones you used lately first.
+- WhatsApp's `*bold*`, `_italic_` and `~strikethrough~` show as such, and email addresses are links.
+- **Archive can be undone**, pin included, from the confirmation at the bottom.
+- **Scheduled messages of all chats** are listed under *Scheduled* at the top of the list.
+- **Window**: it opens at the size it had last time, and every edge and corner resizes it. Lists have a thin scrollbar
+  that appears while scrolling and can be dragged. Menus work with the arrow keys, Enter and Esc. Chats show how many
+  messages are unread, and pointing at a message shows when it was sent.
+- **Notifications on Linux** go away when the chat is read on another device. A reply typed into one that can't be sent
+  is kept as that chat's draft.
+- **AI** (when the hub has it [set up](../../README.md#ai-features)): a search also shows messages that match **by
+  meaning**, and **Ask AI** answers it with links to the messages it used. The star beside the message box suggests three
+  replies, which only fill the box. The photo viewer shows what the hub's AI saw in a photo.
+- **Preferences** (gear menu, or **Ctrl+,**): light, dark or automatic, the size of message text, window glass, and
+  whether Enter sends or starts a new line. **Ctrl+/** lists the keyboard shortcuts.
 - **Liquid Glass, optional**: see [Glass](#glass).
 
 ## Glass
 
-The gear at the top of the sidebar sets *Window glass* to **Automatic** (the default), **On** or **Off**. The choice
+*Preferences* in the gear menu sets *Window glass* to **Automatic** (the default), **On** or **Off**. The choice
 is saved in `~/.config/message-hub/config.json` (on Windows `%LOCALAPPDATA%\message-hub\config.json`; `"glass": "on"`
 / `"off"`; no key means automatic), and `message-hub --glass on|off|auto` sets it from the command line, also for the
 instance that is already running.
@@ -116,7 +143,7 @@ instance that is already running.
   `compositorGlass` is on, in `~/.config/macbar/settings.json`), and changes with it live. Without MacShell it follows
   the system: on Windows 11 (22H2 or later) glass is on while *Settings > Personalization > Colors > Transparency
   effects* is on, and follows that switch live. On Windows 10 and Windows 11 21H2, which have no window glass for
-  apps, and on Linux without MacShell, Automatic means off. The gear menu shows what Automatic currently gives.
+  apps, and on Linux without MacShell, Automatic means off. Preferences shows what Automatic currently gives.
 - **On**: the window's surfaces become tints over the glass. The sidebar is the glassiest, the conversation pane is
   denser so long chats stay easy to read, and bubbles, photos and the composer's text field stay solid. The edges of
   the window, the search field and the text field catch the light like the rim of a pane of glass (brightest at the
@@ -194,7 +221,7 @@ screenshots are attached to the run (`screenshots-linux`, `screenshots-win`).
 
 ## Build from source
 
-Needs Qt 6.5 or newer (Quick, Network, WebSockets, DBus, ShaderTools, and the Image Formats plugins for WebP), CMake and a C++20 compiler.
+Needs Qt 6.5 or newer, and 6.9 or newer for color emoji (Quick, Network, WebSockets, DBus, ShaderTools, and the Image Formats plugins for WebP), CMake and a C++20 compiler.
 On Arch: `pacman -S qt6-declarative qt6-websockets qt6-shadertools qt6-imageformats cmake ninja`.
 
 ```sh
@@ -233,7 +260,7 @@ To keep notifications coming after login, start it in the background with your s
 
 For development, with `MESSAGE_HUB_DEV=1` set on the running instance, `message-hub --dev "<command>"` drives it:
 `grab <file.png>`, `send <text>`, `filter <text>`, `inbox all|unread|apple|whatsapp`, `approvals [off]`, `approve <id>`, `reject <id>`, `open <tid>`, `reveal <message id>`, `schedule-ui <text>` (opens the schedule picker), `archive <tid>`, `unarchive <tid>`, `archived on|off`, `pin <id>`, `unpin <id>`, `older`, `top`, `list`, `close`, `settings` (opens the gear menu),
-`login <server> <password>`, `logout`, `resize <w>x<h>`, `scheme light|dark|system` (overrides the system's dark/light
+`login <server> <password>`, `logout`, `resize <w>x<h>`, `key <sequence>`, `mouse move|click|right <x> <y>`, `mouse drag <x> <y> <x2> <y2>`, `scheme light|dark|system` (overrides the system's dark/light
 mode; Qt 6.8+). `QT_QPA_PLATFORM=offscreen` runs it without a window, and `MESSAGE_HUB_SOCKET` with
 `MESSAGE_HUB_PROFILE=<dir>` (session and cache in that folder, on Linux and Windows alike; `XDG_CONFIG_HOME` /
 `XDG_CACHE_HOME` also work on Linux) keep a test instance apart from your real one. `grab` saves only what Qt draws, so

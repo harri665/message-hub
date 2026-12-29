@@ -1,37 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Attachment, Message } from '../api.ts';
 import { api, SERVICE_LABEL } from '../api.ts';
 import { clock, fileSize, fullTime, serviceClass } from '../format.ts';
 import { LinkCard, useLinkPreview } from './LinkPreview.tsx';
+import { copyWithToast } from '../clipboard.ts';
 import { useLongPress } from '../longPress.ts';
-
-const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]])/g;
-
-/** A long link is shown shortened ("example.com/some/long/pa..."); the whole address stays in the href and tooltip. */
-function shortLink(url: string) {
-  const t = url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
-  return t.length > 48 ? `${t.slice(0, 46)}…` : t;
-}
-
-function Linkified({ text }: { text: string }) {
-  const parts = text.split(URL_RE);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 === 1 ? (
-          <a key={i} href={p} target="_blank" rel="noreferrer noopener" title={p}>{shortLink(p)}</a>
-        ) : (
-          p
-        ),
-      )}
-    </>
-  );
-}
+import { isJumboEmoji, RichText } from '../richText.tsx';
+import { Icon } from './Icon.tsx';
+import { Menu } from './Menu.tsx';
+import { VoicePlayer } from './VoicePlayer.tsx';
 
 function ImageAttachment({ a, src, box, onOpenImage }: {
-  a: Attachment; src: string; box: CSSProperties; onOpenImage: (src: string) => void;
+  a: Attachment; src: string; box: CSSProperties; onOpenImage: (attachmentId: number) => void;
 }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -53,7 +34,7 @@ function ImageAttachment({ a, src, box, onOpenImage }: {
       type="button"
       className="att-media"
       style={box}
-      onClick={() => onOpenImage(url)}
+      onClick={() => onOpenImage(a.id)}
       aria-label={`Open ${a.description ? `photo: ${a.description}` : (a.filename ?? 'photo')}`}
       title={a.description ? `AI description: ${a.description}` : undefined}
     >
@@ -62,7 +43,7 @@ function ImageAttachment({ a, src, box, onOpenImage }: {
   );
 }
 
-function AttachmentView({ a, onOpenImage }: { a: Attachment; onOpenImage: (src: string) => void }) {
+function AttachmentView({ a, onOpenImage }: { a: Attachment; onOpenImage: (attachmentId: number) => void }) {
   const src = `/api/attachments/${a.id}`;
   const mime = a.mime ?? '';
   // Reserve the final box before the file loads so the list doesn't jump; tiny images get a readable minimum.
@@ -78,7 +59,7 @@ function AttachmentView({ a, onOpenImage }: { a: Attachment; onOpenImage: (src: 
     return <video className="att-media" src={src} controls preload="metadata" style={box} />;
   }
   if (mime.startsWith('audio/')) {
-    return <audio className="att-audio" src={src} controls preload="none" />;
+    return <VoicePlayer src={src} />;
   }
   return (
     <a className="att-file" href={src} target="_blank" rel="noreferrer" download={a.filename ?? undefined}>
@@ -165,59 +146,28 @@ function ReactionPicker({ m, choices, onClose }: { m: Message; choices: string[]
   );
 }
 
-/**
- * The message menu, opened by right-clicking a message or pressing and holding it on a touch screen: the reactions
- * on top, then Reply and Copy. It opens at the pointer and is kept inside the window.
- */
+/** The message menu, opened by right-clicking a message or pressing and holding it: the reactions, then Reply and Copy. */
 function MessageMenu({ m, at, link, choices, onReply, onClose }: {
   m: Message; at: { x: number; y: number }; link: string | null; choices?: string[]; onReply: () => void; onClose: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const { mine, busy, error, pick } = useReact(m, onClose);
-  const [pos, setPos] = useState(at);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const pad = 8;
-    setPos({
-      x: Math.max(pad, Math.min(at.x, window.innerWidth - r.width - pad)),
-      y: at.y + r.height + pad > window.innerHeight ? Math.max(pad, at.y - r.height) : at.y,
-    });
-  }, [at]);
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    const onScroll = () => onClose();
-    document.addEventListener('pointerdown', onDown, true);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onScroll);
-    document.addEventListener('scroll', onScroll, true);
-    ref.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
-    return () => {
-      document.removeEventListener('pointerdown', onDown, true);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onScroll);
-      document.removeEventListener('scroll', onScroll, true);
-    };
-  }, [onClose]);
-  const copy = (text: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    onClose();
-  };
   const canReact = !m.unsent && !!choices?.length;
-  return createPortal(
-    <div ref={ref} className="msg-menu glass" role="menu" aria-label="Message" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+  const copy = (text: string) => {
+    onClose();
+    copyWithToast(text);
+  };
+  return (
+    <Menu at={at} label="Message" onClose={onClose}>
       {canReact && <ReactionRow choices={choices!} mine={mine} busy={busy} pick={pick} />}
       {busy && <p className="note">Sending</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="msg-menu-items">
-        <button type="button" role="menuitem" onClick={() => { onReply(); onClose(); }}>Reply</button>
+        <button type="button" role="menuitem" onClick={() => { onClose(); onReply(); }}>Reply</button>
         {!m.unsent && !!m.body && <button type="button" role="menuitem" onClick={() => copy(m.body!)}>Copy</button>}
         {link && <button type="button" role="menuitem" onClick={() => copy(link)}>Copy Link</button>}
       </div>
-    </div>,
-    document.body,
+      <p className="note msg-menu-when">{fullTime(m.sent_at)}</p>
+    </Menu>
   );
 }
 
@@ -233,10 +183,12 @@ function useMessageMenu() {
 }
 
 export function MessageBubble({
-  m, isGroup, firstInRun, lastInRun, showStatus, highlighted, onReply, onOpenImage, reactionChoices,
+  m, isGroup, firstInRun, lastInRun, showStatus, highlighted, onReply, onOpenImage, onJump, reactionChoices,
 }: {
   m: Message; isGroup: boolean; firstInRun: boolean; lastInRun: boolean; showStatus: boolean; highlighted?: boolean; onReply: () => void;
-  onOpenImage: (src: string) => void;
+  onOpenImage: (attachmentId: number) => void;
+  /** Goes to the message this one replies to. */
+  onJump: (messageId: number) => void;
   /** Reactions this message's service can send; none while they're loading. */
   reactionChoices?: string[];
 }) {
@@ -267,18 +219,18 @@ export function MessageBubble({
           {...menuHandlers}
         >
           {m.reply_to_id && (
-            <div className="msg-quote">
+            <button type="button" className="msg-quote" onClick={() => onJump(m.reply_to_id!)} title="Go to this message">
               <span className="quote-name">{m.reply_to_from_me ? 'You' : m.reply_to_name ?? 'Someone'}</span>
               <span className="quote-body">{m.reply_to_body ?? 'Attachment'}</span>
-            </div>
+            </button>
           )}
           {m.attachments.map((a) => (
             <AttachmentView key={a.id} a={a} onOpenImage={onOpenImage} />
           ))}
           {m.unsent && <div className="bubble unsent">Message unsent</div>}
           {hasText && (
-            <div className="bubble">
-              <Linkified text={text!} />
+            <div className={`bubble ${isJumboEmoji(text!) ? 'jumbo' : ''}`} dir="auto">
+              <RichText text={text!} whatsapp={m.service === 'whatsapp'} />
               {m.edited_at && <span className="edited"> (edited)</span>}
             </div>
           )}
@@ -295,9 +247,9 @@ export function MessageBubble({
         </div>
         <div className={`msg-actions ${picking ? 'open' : ''}`}>
           {!m.unsent && !!reactionChoices?.length && (
-            <button className="msg-action" onClick={() => setPicking((p) => !p)} aria-expanded={picking} aria-label="React">React</button>
+            <button className="msg-action" onClick={() => setPicking((p) => !p)} aria-expanded={picking} aria-label="React" title="React"><Icon name="smile" size={16} /></button>
           )}
-          <button className="msg-action" onClick={onReply} aria-label="Reply">Reply</button>
+          <button className="msg-action" onClick={onReply} aria-label="Reply" title="Reply"><Icon name="reply" size={16} /></button>
           {picking && reactionChoices && <ReactionPicker m={m} choices={reactionChoices} onClose={() => setPicking(false)} />}
         </div>
       </div>

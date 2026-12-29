@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { api } from '../api.ts';
 import { clearLocalData } from '../localCache.ts';
 import { listTime } from '../format.ts';
 import { useAiStatus } from '../aiStatus.ts';
+import { copyText } from '../clipboard.ts';
+import { notificationState } from '../notifications.ts';
+import { setPrefs, usePrefs, type TextSize, type Theme } from '../prefs.ts';
+import { toastError } from '../toast.ts';
+import { useDialog } from '../useDialog.ts';
 
 function QR({ code }: { code: string }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -56,7 +61,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
       <button
         type="button"
         className="link-btn"
-        onClick={() => navigator.clipboard?.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
+        onClick={() => copyText(value).then((ok) => { if (!ok) return; setCopied(true); setTimeout(() => setCopied(false), 1500); })}
       >
         {copied ? 'Copied' : 'Copy'}
       </button>
@@ -195,18 +200,49 @@ function ClaudeAccess() {
   );
 }
 
-export function Settings({ onClose }: { onClose: () => void }) {
+const THEMES: { key: Theme; label: string }[] = [{ key: 'system', label: 'System' }, { key: 'light', label: 'Light' }, { key: 'dark', label: 'Dark' }];
+const SIZES: { key: TextSize; label: string }[] = [
+  { key: 'small', label: 'Small' }, { key: 'default', label: 'Default' }, { key: 'large', label: 'Large' }, { key: 'larger', label: 'Larger' },
+];
+
+/** Choices for this device only. */
+function Appearance({ onShortcuts }: { onShortcuts: () => void }) {
+  const prefs = usePrefs();
+  return (
+    <div className="group">
+      <div className="group-row">
+        <span>Theme</span>
+        <div className="segmented" role="group" aria-label="Theme">
+          {THEMES.map((t) => <button key={t.key} aria-pressed={prefs.theme === t.key} onClick={() => setPrefs({ theme: t.key })}>{t.label}</button>)}
+        </div>
+      </div>
+      <div className="group-row">
+        <span>Message text</span>
+        <div className="segmented" role="group" aria-label="Message text size">
+          {SIZES.map((t) => <button key={t.key} aria-pressed={prefs.textSize === t.key} onClick={() => setPrefs({ textSize: t.key })}>{t.label}</button>)}
+        </div>
+      </div>
+      <label className="group-row">
+        <span>Enter sends the message<span className="value block">{prefs.enterSends ? 'Shift+Enter starts a new line.' : 'Enter starts a new line. Ctrl+Enter sends.'}</span></span>
+        <input type="checkbox" className="switch" checked={prefs.enterSends} onChange={(e) => setPrefs({ enterSends: e.target.checked })} />
+      </label>
+      <div className="group-row">
+        <span>Keyboard shortcuts</span>
+        <button className="link-btn" onClick={onShortcuts}>Show</button>
+      </div>
+    </div>
+  );
+}
+
+export function Settings({ onClose, onShortcuts }: { onClose: () => void; onShortcuts: () => void }) {
   const qc = useQueryClient();
   const status = useQuery({ queryKey: ['status'], queryFn: api.status, refetchInterval: (q) => (q.state.data?.whatsapp.pairing ? 3000 : 15000) });
-  const [notif, setNotif] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
+  const [notif, setNotif] = useState(notificationState);
   const [busy, setBusy] = useState(false);
   const [editBB, setEditBB] = useState(false);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useDialog(sheetRef, onClose);
 
   const bb = status.data?.bluebubbles;
   const wa = status.data?.whatsapp;
@@ -215,6 +251,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       await fn();
+    } catch (e) {
+      toastError(e, 'That did not work');
     } finally {
       setBusy(false);
       refresh();
@@ -223,11 +261,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="backdrop" onClick={onClose}>
-      <div className="sheet glass" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} className="sheet glass" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
         <header className="sheet-head">
           <h2 id="settings-title">Settings</h2>
           <button className="pill-btn" onClick={onClose}>Done</button>
         </header>
+
+        <h3 className="group-title">Appearance and typing</h3>
+        <Appearance onShortcuts={onShortcuts} />
 
         <h3 className="group-title">iMessage and SMS</h3>
         <div className="group">
@@ -323,6 +364,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
                 <button className="pill-btn primary" onClick={() => Notification.requestPermission().then(setNotif)}>Turn on</button>
               </>
             )}
+            {notif === 'insecure' && <span>Notifications need the secure (https) address of Message Hub.</span>}
+            {notif === 'unsupported' && <span>This browser has no notifications. On an iPhone, add Message Hub to the Home Screen first.</span>}
             {notif === 'denied' && <span>Blocked. Allow notifications for this site in the browser's site settings.</span>}
           </div>
         </div>

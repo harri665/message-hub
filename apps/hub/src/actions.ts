@@ -49,7 +49,7 @@ export async function react(bb: BlueBubbles, wa: WhatsApp, messageId: number, em
 
 // ---------- typing ----------
 
-const typingState = new Map<number, { on: boolean; at: number; stop?: NodeJS.Timeout }>();
+const typingState = new Map<number, { on: boolean; at: number; whatsapp: string | null; stop?: NodeJS.Timeout }>();
 
 /**
  * Shows or clears my typing indicator. The web app repeats "typing" every few seconds while keys are pressed; repeats
@@ -60,7 +60,7 @@ export async function setTyping(bb: BlueBubbles, wa: WhatsApp, conv: ConvRow, ty
   if (prev?.stop) clearTimeout(prev.stop);
   const now = Date.now();
   const repeat = !!prev && prev.on === typing && now - prev.at < 4000;
-  const state = { on: typing, at: repeat ? prev!.at : now, stop: undefined as NodeJS.Timeout | undefined };
+  const state = { on: typing, at: repeat ? prev!.at : now, whatsapp: conv.network === 'whatsapp' ? conv.source_id : null, stop: undefined as NodeJS.Timeout | undefined };
   if (typing) {
     state.stop = setTimeout(() => setTyping(bb, wa, conv, false).catch(() => {}), 10_000);
     state.stop.unref();
@@ -73,48 +73,33 @@ export async function setTyping(bb: BlueBubbles, wa: WhatsApp, conv: ConvRow, ty
       await bb.setTyping(conv.source_id, typing);
     }
   } else {
-    await wa.setTyping(conv.source_id, typing, audio);
+    // WhatsApp shows typing from devices that are online: go online first, and offline again after.
+    if (typing) await updatePresence(wa);
+    try {
+      await wa.setTyping(conv.source_id, typing, audio);
+    } finally {
+      if (!typing) await updatePresence(wa);
+    }
   }
 }
 
-// ---------- WhatsApp presence follows whether the web app is in use ----------
+// ---------- WhatsApp presence: online only while I am typing there ----------
 
-const activeSockets = new Map<object, { at: number; tid: string | null }>();
-let presenceOn = false;
-let presenceChat: string | null = null;
+// Having the app open must not show me as online. The price is WhatsApp's own rule: it only passes on other people's
+// typing to devices that are online. Not known at first (null): the connector may still be online from before a restart.
+let presenceOn: boolean | null = null;
 
-/** Called by the live socket: active means the app is visible and focused, tid is the open conversation. */
-export async function reportActivity(wa: WhatsApp, socket: object, active: boolean, tid: string | null) {
-  if (active) activeSockets.set(socket, { at: Date.now(), tid });
-  else activeSockets.delete(socket);
-  await updatePresence(wa);
-}
-
+/** Tells WhatsApp I am online if a WhatsApp chat is being typed in, and offline otherwise. Also run on a timer, as a retry. */
 export async function updatePresence(wa: WhatsApp) {
-  // Activity reports repeat every 30 seconds; a socket that stops reporting stops counting after 90.
-  for (const [s, v] of activeSockets) if (Date.now() - v.at > 90_000) activeSockets.delete(s);
-  const latest = [...activeSockets.values()].sort((a, b) => b.at - a.at)[0];
-  const on = !!latest;
-  let chat: string | null = null;
-  if (latest?.tid) {
-    const c = await q1<{ source_id: string }>(
-      `select c.source_id from conversation_thread ct join conversation c on c.id = ct.conversation_id
-       where ct.tid = $1 and c.network = 'whatsapp' and not c.is_group order by c.last_message_at desc nulls last limit 1`,
-      [latest.tid],
-    ).catch(() => undefined);
-    chat = c?.source_id ?? null;
-  }
-  if (on === presenceOn && chat === presenceChat) return;
+  const chat = [...typingState.values()].find((s) => s.on && s.whatsapp)?.whatsapp ?? null;
+  const on = chat !== null;
+  if (on === presenceOn) return;
   presenceOn = on;
-  presenceChat = chat;
-  await wa.setPresence(on, chat).catch(() => {
-    presenceOn = !on;
-  });
-}
-
-export function forgetSocket(wa: WhatsApp, socket: object) {
-  activeSockets.delete(socket);
-  updatePresence(wa).catch(() => {});
+  try {
+    if (!(await wa.setPresence(on, chat))) presenceOn = null;
+  } catch {
+    presenceOn = null;
+  }
 }
 
 // ---------- contacts and new conversations ----------

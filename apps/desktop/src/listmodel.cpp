@@ -85,3 +85,12 @@ void JsonListModel::setRows(const QList<QVariantMap> &rows) {
     }
     if (before != m_rows.size()) emit countChanged();
 }
+
+void JsonListModel::resetRows(const QList<QVariantMap> &rows) {
+    if (rows == m_rows) return;
+    const bool resized = rows.size() != m_rows.size();
+    beginResetModel();
+    m_rows = rows;
+    endResetModel();
+    if (resized) emit countChanged();
+}

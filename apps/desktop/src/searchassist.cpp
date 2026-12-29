@@ -140,6 +140,15 @@ const QList<SearchAssist::Emoji> &SearchAssist::emoji() const {
     return all;
 }
 
+QStringList SearchAssist::emojiPopular(int limit) const {
+    QStringList out;
+    for (const auto &e : emoji()) {
+        if (out.size() >= limit) break;
+        out << e.glyph;
+    }
+    return out;
+}
+
 QVariantList SearchAssist::emojiSearch(const QString &query, int limit) const {
     const QString q = query.toLower();
     if (q.size() < 2) return {};

@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 env:
-  QT_VERSION: 6.8.3
+  # 6.9 or later: older versions draw emoji in black and white, or as striped boxes, when another font comes first.
+  QT_VERSION: 6.10.3
   VELOPACK_VERSION: 1.2.161
   PACK_ID: MessageHub
 
@@ -65,7 +66,7 @@ jobs:
         run: |
           [ "$RUNNER_OS" = Windows ] && choco install ninja --no-progress -y
           curl -sSfL -o vp.zip "https://github.com/velopack/velopack/releases/download/$VELOPACK_VERSION/velopack_libc_$VELOPACK_VERSION.zip"
-          mkdir -p velopack && (cd velopack && unzip -q ../vp.zip)
+          mkdir -p velopack && (cd velopack && cmake -E tar xf ../vp.zip)
           dotnet tool install -g vpk --version "$VELOPACK_VERSION"
           tools="$HOME/.dotnet/tools"; [ "$RUNNER_OS" = Windows ] && tools="$(cygpath -w "$tools")"
           echo "$tools" >> "$GITHUB_PATH"

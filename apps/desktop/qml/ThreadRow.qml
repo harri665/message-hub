@@ -17,6 +17,7 @@ Item {
     required property bool lastPinned  // the last of the pinned chats: a line parts them from the rest
     required property bool typing
     required property string draft
+    required property string notSent  // a message that could not be sent
     signal clicked()
     signal contextRequested(real x, real y)
 
@@ -116,11 +117,12 @@ Item {
     Text {
         anchors.left: name.left
         anchors.right: parent.right
-        anchors.rightMargin: 20
+        anchors.rightMargin: count.visible ? 26 + count.width : 20
         anchors.top: name.bottom
         anchors.topMargin: 2
         textFormat: Text.StyledText
         text: row.typing ? "<i>typing…</i>"
+            : row.notSent.length ? "<font color=\"" + (row.selected ? "white" : Theme.danger) + "\">Not sent:</font> " + row.notSent.replace(/&/g, "&amp;").replace(/</g, "&lt;")
             : row.draft.length ? "<font color=\"" + (row.selected ? "white" : Theme.danger) + "\">Draft:</font> " + row.draft.replace(/&/g, "&amp;").replace(/</g, "&lt;")
             : row.preview.replace(/&/g, "&amp;").replace(/</g, "&lt;")
         color: row.typing && !row.selected ? Theme.accent : row.fg2
@@ -129,6 +131,28 @@ Item {
         maximumLineCount: 2
         elide: Text.ElideRight
         lineHeight: 1.05
+    }
+    // How many are unread, when it is more than the dot says.
+    Rectangle {
+        id: count
+        visible: row.unread > 1
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        anchors.top: name.bottom
+        anchors.topMargin: 3
+        width: Math.max(18, countText.implicitWidth + 10)
+        height: 16
+        radius: 8
+        color: row.selected ? "white" : row.muted ? Theme.text3 : Theme.accent
+        Text {
+            id: countText
+            anchors.centerIn: parent
+            text: row.unread > 99 ? "99+" : row.unread
+            color: row.selected ? Theme.accent : "white"
+            font.family: Theme.boldFont
+            font.weight: Font.DemiBold
+            font.pixelSize: 10
+        }
     }
     Rectangle {
         anchors.bottom: parent.bottom

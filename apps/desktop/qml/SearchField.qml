@@ -5,6 +5,9 @@ Rectangle {
     id: f
     property alias text: input.text
     signal escaped()
+    signal stepped(int d)  // Up or Down with no suggestions open
+    signal accepted()      // Enter
+    function focusEnd() { input.forceActiveFocus(); input.cursorPosition = input.length; }
     function focusField() { input.forceActiveFocus(); input.selectAll(); }
 
     // Suggestions for "from:", "has:" and the other filters, like Discord's search. Arrow keys pick, Enter or Tab completes, Esc closes.
@@ -68,7 +71,11 @@ Rectangle {
         font.pixelSize: 13
         clip: true
         Keys.onPressed: event => {
-            if (!f.popupOpen) return;
+            if (!f.popupOpen) {
+                if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { f.stepped(event.key === Qt.Key_Down ? 1 : -1); event.accepted = true; }
+                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { f.accepted(); event.accepted = true; }
+                return;
+            }
             if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                 f.active = (f.active + (event.key === Qt.Key_Down ? 1 : -1) + f.choices.length) % f.choices.length;
                 event.accepted = true;
@@ -83,7 +90,7 @@ Rectangle {
             else { text = ""; f.escaped(); }
         }
         Text {
-            text: "Search"
+            text: "Search people and messages"
             color: Theme.text3
             font.pixelSize: 13
             visible: !input.text && !input.preeditText

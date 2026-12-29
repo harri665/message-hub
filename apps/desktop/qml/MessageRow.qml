@@ -25,15 +25,20 @@ Item {
     required property var reactions
     required property string replyName
     required property string replyBody
+    required property var replyId
+    required property string newLabel  // "3 new messages" above the first one that was unread
     required property bool unsent
     required property bool edited
     required property string network
+    required property string stamp  // the day and time, for the photo viewer
+    z: hover.hovered ? 1 : 0  // its tooltips go over the next message
     property real flashId: 0
     readonly property bool flash: flashId !== 0 && Number(id) === flashId
     signal imageRequested(var id)  // a photo was clicked: the window shows it in the image viewer
     property bool group: false
 
     signal replyRequested(var id, string name, string body)
+    signal emojiRequested(var id)  // react with an emoji from the full picker
     // entries: the menu's rows; reactions: { choices, mine, pick } for the row of reactions on top, or null.
     signal menuRequested(Item item, real x, real y, var entries, var reactions)
 
@@ -53,23 +58,55 @@ Item {
         if (!choices.length) return null;
         let mine = "";
         for (const r of row.reactions) if (r.fromMe) mine = r.emoji;
-        return { choices: choices, mine: mine, pick: emoji => Hub.react(row.id, emoji) };
+        const id = row.id;
+        const any = row.network === "whatsapp";  // WhatsApp takes any emoji, iMessage only its own six
+        return { choices: mine && !choices.includes(mine) ? choices.concat(mine) : choices, mine: mine,
+                 pick: emoji => Hub.react(id, emoji), more: any ? () => row.emojiRequested(id) : null };
     }
+    // Where the message is, for a menu that must not cover it.
+    function menuBox() { const p = stack.mapToItem(row, 0, 0); return Qt.rect(p.x, p.y - (row.hasReactions ? 10 : 0), stack.width, stack.height + (row.hasReactions ? 10 : 0)); }
+    function openReactions() { const p = stack.mapToItem(row, 0, 0); row.menuRequested(row, row.fromMe ? p.x + stack.width - 300 : p.x, p.y, [], row.reactionSet()); }
     function reply() { row.replyRequested(row.id, row.fromMe ? "You" : row.senderName, row.body); }
     // Right-click: the reactions on top, then Reply, Copy and the attachments.
     function openMenu(item, x, y) {
         const entries = [];
-        if (row.canAct) entries.push({ label: "Reply", action: () => row.reply() });
-        if (row.body && !row.unsent) entries.push({ label: "Copy", action: () => Hub.copyText(row.body) });
-        for (const a of row.attachments)
-            entries.push({ label: "Open " + (a.filename || "Attachment"), action: () => Hub.openAttachment(a.id, a.filename || "") });
+        const link = row.unsent ? null : (row.body || "").match(/(https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]']/i);
+        if (row.canAct) entries.push({ label: "Reply", icon: "reply", action: () => row.reply() });
+        if (row.body && !row.unsent) entries.push({ label: link || row.attachments.length ? "Copy Text" : "Copy", icon: "copy", action: () => Hub.copyWithNotice(row.body, "Copied") });
+        if (link) entries.push({ label: "Copy Link", icon: "link", action: () => Hub.copyWithNotice(/^http/i.test(link[0]) ? link[0] : "https://" + link[0], "Link copied") });
+        for (const a of row.attachments) {
+            if (entries.length) entries.push({ line: true });
+            const photo = (a.mime || "").startsWith("image/");
+            const name = a.filename || "Attachment";
+            const shown = name.length > 32 ? name.slice(0, 18) + "…" + name.slice(-12) : name;
+            if (photo) entries.push({ label: "Copy Photo", icon: "photo", action: () => { Hub.copyImage(a.id); } });
+            entries.push({ label: "Open " + shown, icon: "open", action: () => Hub.openAttachment(a.id, a.filename || "") });
+            entries.push({ label: "Save " + shown + " As…", icon: "save", action: () => Hub.saveAttachment(a.id, a.filename || "", a.mime || "") });
+        }
         const reacts = row.reactionSet();
-        if (entries.length || reacts) row.menuRequested(item, x, y, entries, reacts);
+        const p = item.mapToItem(row, x, y);
+        if (entries.length || reacts) row.menuRequested(row, p.x, p.y, entries, reacts);
     }
 
     Column {
         id: col
         width: parent.width
+
+        Item {
+            width: parent.width
+            height: visible ? 34 : 0
+            visible: row.newLabel.length > 0
+            Rectangle { x: row.side; y: 20; width: parent.width - row.side * 2; height: 1; color: Theme.accent; opacity: 0.5 }
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 10
+                width: newText.implicitWidth + 20
+                height: 20
+                radius: 10
+                color: Theme.accent
+                Text { id: newText; anchors.centerIn: parent; text: row.newLabel; color: "white"; font.family: Theme.boldFont; font.weight: Font.DemiBold; font.pixelSize: 11 }
+            }
+        }
 
         Text {
             width: parent.width
@@ -114,16 +151,25 @@ Item {
             visible: row.kind !== "system"
             width: parent.width
             height: stack.height + (row.hasReactions ? 12 : 0)
+            HoverHandler { id: hover }
+            // The space beside the message opens its menu too.
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: mouse => row.openMenu(line, mouse.x, mouse.y) }
+            // The message a search result, a quote or a photo led to lights up for a moment.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -3
+                color: Theme.accent
+                opacity: row.flash ? 0.16 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: row.flash ? 120 : 700 } }
+            }
 
             Avatar {
                 x: row.side
                 anchors.bottom: parent.bottom
                 size: 28
                 visible: row.group && !row.fromMe && row.tail
-                initials: {
-                    const p = row.senderName.replace(/[^\p{L}\p{N}\s]/gu, "").trim().split(/\s+/);
-                    return p[0] ? String(p[0][0] + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() : "#";
-                }
+                name: row.senderName
             }
 
             Column {
@@ -173,6 +219,8 @@ Item {
                             width: Math.max(40, Math.round(lw * k))
                             height: Math.max(40, Math.round(lh * k))
                             property int attempt: 0
+                            Accessible.role: Accessible.Graphic
+                            Accessible.name: a.description || a.filename || "Photo"
                             Connections {
                                 target: photo
                                 function onStatusChanged() { if (photo.status === Image.Ready) Hub.noteImageSize(imgItem.a.id, photo.natural.width, photo.natural.height); }
@@ -291,6 +339,9 @@ Item {
                             width: parent.width
                             height: visible ? quoteCol.height + 6 : 0
                             implicitWidth: Math.min(row.maxBubble - 24, Math.max(quoteName.implicitWidth, quoteBody.implicitWidth) + 12)
+                            // A click on the quote shows the message it answers.
+                            TapHandler { enabled: Number(row.replyId) > 0; onTapped: Hub.revealMessage(row.replyId) }
+                            HoverHandler { cursorShape: Number(row.replyId) > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             Rectangle { x: bubble.pad; width: 2; height: quoteCol.height; radius: 1; color: row.fromMe ? Qt.rgba(1, 1, 1, 0.6) : Theme.text3 }
                             Column {
                                 id: quoteCol
@@ -310,7 +361,7 @@ Item {
                             wrapMode: Text.Wrap
                             color: row.fromMe ? "white" : Theme.text
                             linkColor: row.fromMe ? "white" : Theme.accent
-                            font.pixelSize: row.jumbo ? 40 : 14
+                            font.pixelSize: Math.round((row.jumbo ? 40 : 14) * Theme.textScale)
                             lineHeight: 1.05
                             onLinkActivated: link => Hub.openLink(link)
                             HoverHandler { cursorShape: msg.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -335,6 +386,7 @@ Item {
                     x: row.fromMe ? stack.width - width : 0
                     messageId: row.id
                     wanted: row.kind === "text" && !row.unsent && /(https?:\/\/|www\.)\S/i.test(row.body)
+                    whatsapp: row.network === "whatsapp"
                     fromMe: row.fromMe
                     tint: row.fromMe ? row.svcColor : Theme.bubbleIn
                     maxWidth: row.maxBubble
@@ -355,57 +407,71 @@ Item {
                 }
             }
 
-            // React and Reply beside the message while the pointer is over it (the same as its right-click menu).
-            HoverHandler { id: hover }
+            // React, Reply and the rest beside the message while the pointer is over it (the same as its right-click menu).
             Row {
                 id: actions
-                visible: hover.hovered && row.canAct
+                visible: hover.hovered && !row.pending
                 layoutDirection: row.fromMe ? Qt.RightToLeft : Qt.LeftToRight
-                spacing: 4
+                spacing: 3
                 x: row.fromMe ? stack.x - width - 8 : stack.x + stack.width + 8
-                y: stack.y + stack.height - height - 2
-                Repeater {
-                    model: [{ label: "React", react: true }, { label: "Reply", react: false }]
-                    delegate: Rectangle {
-                        id: pill
-                        required property var modelData
-                        visible: !modelData.react || (!row.unsent && Hub.reactionChoices(row.network).length > 0)
-                        width: pillText.implicitWidth + 16
-                        height: 22
-                        radius: 11
-                        color: pillMa.containsMouse ? Theme.ctrlSel : Theme.ctrl
-                        Text { id: pillText; anchors.centerIn: parent; text: pill.modelData.label; color: Theme.text2; font.pixelSize: 11 }
-                        MouseArea {
-                            id: pillMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (pill.modelData.react) row.menuRequested(pill, 0, pill.height + 4, [], row.reactionSet());
-                                else row.reply();
-                            }
-                        }
-                    }
+                y: stack.y + (stack.height > 60 ? stack.height - height - 2 : (stack.height - height) / 2)
+                component Act: IconButton { width: 28; height: 28; radius: 14; filled: true; iconSize: 15; tipAbove: true }
+                Act {
+                    visible: row.canAct && !row.unsent && Hub.reactionChoices(row.network).length > 0
+                    icon: "smile"
+                    label: "React"
+                    onClicked: row.openReactions()
                 }
+                Act { visible: row.canAct; icon: "reply"; label: "Reply"; onClicked: row.reply() }
+                Act { id: moreBtn; icon: "more"; label: "More"; onClicked: row.openMenu(moreBtn, 0, moreBtn.height + 4) }
+                // When it was sent.
+                Text { height: 28; leftPadding: 3; rightPadding: 3; verticalAlignment: Text.AlignVCenter; text: row.time; color: Theme.text2; font.pixelSize: 11 }
             }
 
-            // Tapbacks / reactions, pinned to the bubble's top corner.
+            // Tapbacks / reactions, pinned to the bubble's top corner: the same ones together, with how many.
             Row {
+                id: badges
                 visible: row.hasReactions
-                spacing: -4
+                spacing: -3
                 x: row.fromMe ? stack.x - width + 14 : stack.x + stack.width - 14
                 y: 0
                 Repeater {
-                    model: row.reactions
+                    model: {
+                        const out = [];
+                        for (const r of row.reactions) {
+                            let g = out.find(o => o.emoji === r.emoji);
+                            if (!g) out.push(g = { emoji: r.emoji, mine: false, who: [] });
+                            if (r.fromMe) g.mine = true;
+                            g.who.push(r.fromMe ? "You" : (r.name || row.senderName || "Someone"));
+                        }
+                        return out;
+                    }
                     delegate: Rectangle {
+                        id: badge
                         required property var modelData
-                        width: 24
+                        width: modelData.who.length > 1 ? badgeRow.width + 14 : 24
                         height: 24
                         radius: 12
-                        color: modelData.fromMe ? Theme.accent : (Theme.dark ? "#48484A" : "#DCDCE0")
+                        color: modelData.mine ? Theme.accent : (Theme.dark ? "#48484A" : "#DCDCE0")
                         border.width: 2
                         border.color: Theme.base
-                        Text { anchors.centerIn: parent; text: parent.modelData.emoji; font.pixelSize: 12 }
+                        Row {
+                            id: badgeRow
+                            anchors.centerIn: parent
+                            spacing: 3
+                            Text { text: badge.modelData.emoji; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
+                            Text { visible: badge.modelData.who.length > 1; text: badge.modelData.who.length; color: badge.modelData.mine ? "white" : Theme.text; font.pixelSize: 11; font.family: Theme.boldFont; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                        // Who reacted, on hover; a click opens the reactions to change mine.
+                        MouseArea {
+                            id: badgeMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { badgeTip.dismiss(); if (row.reactionSet()) row.openReactions(); }
+                        }
+                        Tip { id: badgeTip; text: badge.modelData.who.join(", "); on: badgeMa.containsMouse; alignRight: row.fromMe }
                     }
                 }
             }

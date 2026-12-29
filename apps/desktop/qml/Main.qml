@@ -4,8 +4,9 @@ import MessageHub
 
 Window {
     id: win
-    width: 1000
-    height: 700
+    // The size it had last time, as far as this screen allows.
+    width: Math.min(Hub.windowSize.width, Math.max(660, Screen.desktopAvailableWidth))
+    height: Math.min(Hub.windowSize.height, Math.max(440, Screen.desktopAvailableHeight))
     minimumWidth: 660
     minimumHeight: 440
     visible: true
@@ -15,13 +16,40 @@ Window {
 
     property bool composing: false  // the New Message view replaces the open conversation
     onActiveChanged: Hub.windowActive = active
-    Component.onCompleted: Hub.windowActive = active
+    Component.onCompleted: { Hub.windowActive = active; if (Hub.windowMaximized) win.showMaximized(); }
+    onWidthChanged: sizeTimer.restart()
+    onHeightChanged: sizeTimer.restart()
+    onVisibilityChanged: sizeTimer.restart()
+    Timer {
+        id: sizeTimer
+        interval: 600
+        onTriggered: if (win.visibility === Window.Windowed || win.visibility === Window.Maximized)
+            Hub.rememberWindow(win.width, win.height, win.visibility === Window.Maximized)
+    }
     // Closing frees the window and everything in it; the app keeps running small for notifications.
     onClosing: close => { close.accepted = false; App.closeWindow(); }
 
     Shortcut { sequence: "Ctrl+F"; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Ctrl+K"; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Ctrl+N"; onActivated: { win.composing = true; newMessage.focusTo(); } }
+    Shortcut { sequence: "Ctrl+Shift+F"; enabled: win.chatOpen; onActivated: sidebar.searchIn(Hub.current.title ?? "") }
+    Shortcut { sequences: ["F3", "Ctrl+G"]; enabled: sidebar.searching && !view.covered; onActivated: sidebar.stepResult(1, false) }
+    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; enabled: sidebar.searching && !view.covered; onActivated: sidebar.stepResult(-1, false) }
+    Shortcut { sequence: "Ctrl+I"; enabled: win.chatOpen; onActivated: view.toggleDetails() }
+    Shortcut { sequence: "Ctrl+E"; enabled: win.chatOpen; onActivated: view.openEmoji() }
+    Shortcut { sequence: "Ctrl+,"; enabled: Hub.signedIn; onActivated: preferences.open() }
+    Shortcut { sequence: "Ctrl+/"; onActivated: shortcuts.open() }
+    readonly property bool chatOpen: Hub.signedIn && !composing && Hub.currentTid.length > 0
+    function devOpen(what) {  // for `--dev ui`
+        if (what === "preferences") preferences.open();
+        else if (what === "shortcuts") shortcuts.open();
+        else if (what === "scheduled") scheduledSheet.open();
+        else if (what === "details") view.toggleDetails();
+        else if (what === "emoji") view.openEmoji();
+        else if (what === "newest") view.toNewest();
+        else if (what.startsWith("result ")) sidebar.openResult(Number(what.slice(7)), false);
+        else for (const s of [preferences, shortcuts, scheduledSheet]) s.close();
+    }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: App.quit() }
     Shortcut { sequence: "Ctrl+R"; onActivated: Hub.refresh() }
@@ -49,6 +77,9 @@ Window {
             height: parent.height
             visible: Hub.signedIn
             onOpened: { win.composing = false; view.focusComposer(); }
+            onPreferencesRequested: preferences.open()
+            onShortcutsRequested: shortcuts.open()
+            onScheduledRequested: scheduledSheet.open()
             onComposeRequested: { win.composing = true; newMessage.focusTo(); }
         }
         Rectangle {
@@ -67,6 +98,13 @@ Window {
             menu: popup
             visible: Hub.signedIn && !win.composing
             onImageRequested: id => viewer.open(id)
+            onPhotosRequested: (items, id) => viewer.openItems(items, id)
+            onSearchRequested: sidebar.searchIn(Hub.current.title ?? "")
+            resultIndex: sidebar.searching ? sidebar.resultAt : -1
+            resultCount: Hub.results.count
+            onResultStep: d => sidebar.stepResult(d, false)
+            onResultsDone: { sidebar.endSearch(); view.focusComposer(); }
+            covered: viewer.shown || preferences.shown || shortcuts.shown || scheduledSheet.shown || Hub.approvalsOpen
         }
         NewMessage {
             id: newMessage
@@ -112,6 +150,43 @@ Window {
             MouseArea { anchors.fill: parent; onClicked: Hub.clearError() }
         }
 
+        // A short confirmation ("Archived", with Undo), under the errors in importance: at the bottom, out of the way.
+        Rectangle {
+            id: note
+            property bool canUndo: false
+            property bool on: false
+            anchors.horizontalCenter: view.horizontalCenter
+            y: parent.height - height - 118
+            z: 95
+            width: noteRow.width + 32
+            height: 34
+            radius: 17
+            color: Theme.dark ? "#48484A" : "#3A3A3C"
+            opacity: on ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 160 } }
+            Connections {
+                target: Hub
+                function onNotice(text, canUndo) { noteText.text = text; note.canUndo = canUndo; note.on = true; noteTimer.interval = canUndo ? 6000 : 2000; noteTimer.restart(); }
+            }
+            Timer { id: noteTimer; onTriggered: note.on = false }
+            Row {
+                id: noteRow
+                anchors.centerIn: parent
+                spacing: 14
+                Text { id: noteText; color: "white"; font.pixelSize: 13 }
+                Text {
+                    visible: note.canUndo
+                    text: "Undo"
+                    color: "#64B5FF"
+                    font.pixelSize: 13
+                    font.family: Theme.boldFont
+                    font.weight: Font.DemiBold
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor; onClicked: { note.on = false; Hub.undoArchive(); } }
+                }
+            }
+        }
+
         // With glass the window's edge catches the light, over the rim.
         GlassEdge {
             anchors.fill: parent
@@ -124,10 +199,14 @@ Window {
         ImageViewer {
             id: viewer
             onClosed: view.focusComposer()
+            onMessageRequested: id => Hub.revealMessage(id)
         }
 
         Menu { id: popup }
 
+        PreferencesSheet { id: preferences; onClosed: view.focusComposer(); onShortcutsRequested: shortcuts.open() }
+        ShortcutsSheet { id: shortcuts; onClosed: view.focusComposer() }
+        ScheduledSheet { id: scheduledSheet; onClosed: view.focusComposer(); onOpenRequested: tid => sidebar.open(tid) }
         ApprovalsPanel { visible: Hub.approvalsOpen && Hub.signedIn }
 
         // Windows: the caption buttons, flush in the top-right corner, over everything.
@@ -142,10 +221,6 @@ Window {
             visible: Platform.windowControls === "windows"
         }
 
-        // Resize edges (the window has no frame of its own).
-        MouseArea { x: parent.width - 10; y: parent.height - 10; width: 10; height: 10; z: 100; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
-        MouseArea { x: parent.width - 5; y: 12; width: 5; height: parent.height - 24; z: 100; cursorShape: Qt.SizeHorCursor; onPressed: win.startSystemResize(Qt.RightEdge) }
-        MouseArea { x: 0; y: 12; width: 5; height: parent.height - 24; z: 100; cursorShape: Qt.SizeHorCursor; onPressed: win.startSystemResize(Qt.LeftEdge) }
-        MouseArea { x: 12; y: parent.height - 5; width: parent.width - 24; height: 5; z: 100; cursorShape: Qt.SizeVerCursor; onPressed: win.startSystemResize(Qt.BottomEdge) }
+        ResizeEdges { anchors.fill: parent; z: 100; window: win }
     }
 }

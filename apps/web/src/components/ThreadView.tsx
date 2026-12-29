@@ -1,31 +1,23 @@
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, SERVICE_LABEL, type Message, type MessagePage, type Service } from '../api.ts';
+import { api, SERVICE_LABEL, type Message, type MessagePage } from '../api.ts';
 import { dayLabel, listTime, sameDay, serviceClass } from '../format.ts';
+import { useConnected } from '../live.ts';
 import { Avatar } from './Avatar.tsx';
 import { Highlight } from './Highlight.tsx';
 import { MessageBubble } from './MessageBubble.tsx';
 import { Composer } from './Composer.tsx';
 import { ClockGlyph, ScheduledBubbles } from './ScheduledBubbles.tsx';
+import { HeaderTime } from './TheirTime.tsx';
 import { useTyping } from '../stores.ts';
+import { discardSend, retrySend, sendMessage, useOutgoing, type NewSend, type Pending } from '../outgoing.ts';
+import { cachedThread, patchThread, useThreadActions } from '../threadActions.ts';
+import { Details } from './Details.tsx';
+import { Icon } from './Icon.tsx';
+import { mediaOf, MediaViewer } from './MediaViewer.tsx';
 
 const PAGE = 60;
-
-/** A message typed here that the server hasn't confirmed yet. */
-export interface Pending {
-  key: string;
-  text?: string;
-  file?: File;
-  /** Object URL of an image being sent, shown until the server has it. */
-  previewUrl?: string;
-  /** A recorded voice message (converted to each service's voice note format by the hub). */
-  voice?: boolean;
-  conversationId: number;
-  service: Service;
-  replyToId?: number;
-  status: 'sending' | 'failed';
-  error?: string;
-}
+const NONE: Pending[] = [];
 
 export function ThreadView({ tid, focus, onFocus, onBack }: {
   tid: string;
@@ -34,6 +26,7 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
   onFocus: (messageId: number | null) => void;
   onBack: () => void;
 }) {
+  const online = useConnected();
   const qc = useQueryClient();
   const thread = useQuery({ queryKey: ['thread', tid], queryFn: () => api.thread(tid) });
   // Pages: older ones are appended (next), newer ones prepended (previous) when opened at a message.
@@ -52,8 +45,10 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
   const [findOpen, setFindOpen] = useState(false);
   const [flash, setFlash] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const [pending, setPending] = useState<Pending[]>([]);
-  const [lightbox, setLightbox] = useState<string | null>(null);
+  const pending = useOutgoing()[tid] ?? NONE;
+  const actions = useThreadActions();
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [farFromBottom, setFarFromBottom] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -71,16 +66,81 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
     return () => ro.disconnect();
   }, [thread.data]);
 
+  const media = useMemo(() => mediaOf(list), [list]);
+
+  // "New messages" line: above the messages that were unread when the chat was opened, or that came in while the window
+  // was hidden. The count is read before opening marks the chat as read, and used once the list is up to date.
+  const [unreadAtOpen, setUnreadAtOpen] = useState(() => (focus ? 0 : cachedThread(qc, tid)?.unread ?? 0));
+  const [newFrom, setNewFrom] = useState<{ id: number; count: number } | null>(null);
+  const upToDate = messages.isSuccess && !messages.isFetching;
+  useEffect(() => {
+    if (!unreadAtOpen || !upToDate) return;
+    setUnreadAtOpen(0);
+    const incoming = list.filter((m) => !m.from_me && m.kind === 'text');
+    const first = incoming[incoming.length - unreadAtOpen];
+    if (first) setNewFrom({ id: first.id, count: unreadAtOpen });
+  }, [unreadAtOpen, upToDate, list]);
+  const seenWhenHidden = useRef<number | null>(null);
+  const newest = list[list.length - 1];
+  const newestRef = useRef(newest);
+  newestRef.current = newest;
+  useEffect(() => {
+    const onHide = () => {
+      if (!document.hidden) return;
+      seenWhenHidden.current = newestRef.current?.id ?? null;
+      setNewFrom(null);
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
+  useEffect(() => {
+    if (!document.hidden || seenWhenHidden.current === null) return;
+    const at = list.findIndex((m) => m.id === seenWhenHidden.current);
+    const fresh = at < 0 ? [] : list.slice(at + 1).filter((m) => !m.from_me && m.kind === 'text');
+    if (fresh.length) setNewFrom({ id: fresh[0].id, count: fresh.length });
+  }, [list]);
+  // When that line is above the visible part, a button offers to go there.
+  const [newAbove, setNewAbove] = useState(false);
+  useEffect(() => {
+    const line = newFrom && scrollRef.current?.querySelector('.new-sep');
+    if (!line) return setNewAbove(false);
+    const seen = new IntersectionObserver(([e]) => {
+      setNewAbove(!e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0));
+    }, { root: scrollRef.current, rootMargin: '-80px 0px 0px 0px' });
+    seen.observe(line);
+    return () => seen.disconnect();
+  }, [newFrom]);
+
+  // Messages that arrive while reading further up are counted on the "Jump to latest" button.
+  const [missed, setMissed] = useState(0);
+  const lastSeen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!newest) return;
+    if (!farFromBottom || focus) {
+      lastSeen.current = newest.id;
+      setMissed(0);
+      return;
+    }
+    const at = list.findIndex((m) => m.id === lastSeen.current);
+    if (at >= 0) setMissed(list.slice(at + 1).filter((m) => !m.from_me).length);
+  }, [newest, list, farFromBottom, focus]);
+
   // Opened at a message: bring it to the middle of the screen and flash it once.
   const focusLoaded = !!focus && list.some((m) => m.id === focus);
+  const show = useCallback((id: number, behavior: ScrollBehavior) => {
+    scrollRef.current?.querySelector(`[data-mid="${id}"]`)?.scrollIntoView({ block: 'center', behavior });
+    setFlash(id);
+  }, []);
   useEffect(() => {
-    if (!focus || !focusLoaded) return;
-    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-mid="${focus}"]`);
-    el?.scrollIntoView({ block: 'center' });
-    setFlash(focus);
+    if (focus && focusLoaded) show(focus, 'instant');
+  }, [focus, focusLoaded, show]);
+  useEffect(() => {
+    if (!flash) return;
     const t = setTimeout(() => setFlash(null), 2200);
     return () => clearTimeout(t);
-  }, [focus, focusLoaded]);
+  }, [flash]);
+  // To the message a reply quotes, or one picked in the details: scroll when it's loaded, otherwise open the chat there.
+  const jumpTo = (id: number) => (list.some((m) => m.id === id) ? show(id, 'smooth') : onFocus(id));
 
   // Back to the latest messages: start at the bottom again.
   useEffect(() => {
@@ -88,9 +148,10 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
   }, [focus]);
 
   // Mark read when opened, when new messages arrive, and when the window comes back.
-  const newestId = list[list.length - 1]?.id;
+  const newestId = newest?.id;
   useEffect(() => {
     if (document.hidden) return;
+    patchThread(qc, tid, { unread: 0 });
     api.markRead(tid).then(() => qc.invalidateQueries({ queryKey: ['threads'] })).catch(() => {});
   }, [tid, newestId, qc]);
   useEffect(() => {
@@ -99,30 +160,24 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [tid]);
 
-  const send = useCallback(
-    async (p: Omit<Pending, 'key' | 'status'>, retryKey?: string) => {
-      const key = retryKey ?? `${Date.now()}-${Math.random()}`;
-      if (focus) onFocus(null);
-      setPending((cur) =>
-        retryKey ? cur.map((x) => (x.key === key ? { ...x, status: 'sending', error: undefined } : x)) : [...cur, { ...p, key, status: 'sending' }],
-      );
-      scrollRef.current?.scrollTo({ top: 0 });
-      try {
-        if (p.file) await api.sendFile(tid, p.file, p.conversationId, p.text, p.voice);
-        else await api.send(tid, { text: p.text!, conversationId: p.conversationId, replyToId: p.replyToId });
-        await qc.invalidateQueries({ queryKey: ['messages', tid] });
-        qc.invalidateQueries({ queryKey: ['threads'] });
-        setPending((cur) => {
-          const done = cur.find((x) => x.key === key);
-          if (done?.previewUrl) URL.revokeObjectURL(done.previewUrl);
-          return cur.filter((x) => x.key !== key);
-        });
-      } catch (err) {
-        setPending((cur) => cur.map((x) => (x.key === key ? { ...x, status: 'failed', error: err instanceof Error ? err.message : 'Not sent' } : x)));
+  const send = (p: NewSend) => {
+    if (focus) onFocus(null);
+    setNewFrom(null);
+    sendMessage(qc, tid, p);
+    scrollRef.current?.scrollTo({ top: 0 });
+  };
+
+  // Ctrl/Cmd+Shift+F searches this conversation.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindOpen((o) => !o);
       }
-    },
-    [tid, qc, focus, onFocus],
-  );
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const reactionSets = useQuery({ queryKey: ['reactions'], queryFn: api.reactions, staleTime: Infinity });
   const typists = useTyping()[tid] ?? [];
@@ -140,11 +195,12 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
   };
 
   return (
-    <section className="thread" ref={rootRef} aria-label={t?.title ?? 'Conversation'}>
+    <section className={`thread ${detailsOpen ? 'with-details' : ''}`} ref={rootRef} aria-label={t?.title ?? 'Conversation'}>
       <div className="messages" ref={scrollRef} onScroll={onScroll}>
         <div className="messages-inner">
           {messages.isFetchingNextPage && <p className="list-note center">Loading older messages</p>}
           {!messages.hasNextPage && list.length > 0 && <p className="list-note center">Start of conversation</p>}
+          {messages.isPending && <MessagesSkeleton />}
           {messages.isError && <p className="list-note center">Could not load messages. {messages.error.message}</p>}
           {list.map((m, i) => {
             const prev = list[i - 1];
@@ -156,7 +212,8 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
               a.service === b.service && Math.abs(new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime()) < 5 * 60_000;
             return (
               <Fragment key={m.id}>
-                {newDay && <div className="day-sep">{dayLabel(m.sent_at)}</div>}
+                {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
+                {newFrom?.id === m.id && <div className="new-sep"><span>{newFrom.count === 1 ? 'New message' : `${newFrom.count} new messages`}</span></div>}
                 {(serviceChanged || (newDay && services.length > 1)) && (
                   <div className={`seam ${serviceClass(m.service)}`}>
                     <span>{SERVICE_LABEL[m.service]}</span>
@@ -166,11 +223,12 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
                   m={m}
                   highlighted={m.id === flash}
                   isGroup={!!t?.isGroup}
-                  firstInRun={newDay || serviceChanged || !grouped(prev, m)}
+                  firstInRun={newDay || newFrom?.id === m.id || serviceChanged || !grouped(prev, m)}
                   lastInRun={!grouped(m, next) || (!!next && !sameDay(m.sent_at, next.sent_at))}
                   showStatus={m.id === lastFromMeId && !pending.length}
                   onReply={() => setReplyTo(m)}
-                  onOpenImage={setLightbox}
+                  onOpenImage={setViewing}
+                  onJump={jumpTo}
                   reactionChoices={reactionSets.data?.[t?.conversations.find((c) => c.id === m.conversation_id)?.network ?? (m.service === 'whatsapp' ? 'whatsapp' : 'apple')]}
                 />
               </Fragment>
@@ -199,8 +257,8 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
                 {p.status === 'sending' ? 'Sending…' : `Not delivered. ${p.error ?? ''}`}
                 {p.status === 'failed' && (
                   <>
-                    <button className="link-btn retry" onClick={() => send(p, p.key)}>Retry</button>
-                    <button className="link-btn" onClick={() => setPending((cur) => cur.filter((x) => x.key !== p.key))}>Discard</button>
+                    <button className="link-btn retry" onClick={() => retrySend(qc, tid, p.key)}>Retry</button>
+                    <button className="link-btn" onClick={() => discardSend(tid, p.key)}>Discard</button>
                   </>
                 )}
               </span>
@@ -221,11 +279,12 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
       </div>
 
       <header className="thread-head glass">
-        <button className="pill-btn back" onClick={onBack}>Back</button>
-        <Avatar tid={tid} title={t?.title ?? ''} isGroup={!!t?.isGroup} version={t?.avatar} small />
+        <button className="icon-btn back" onClick={onBack} aria-label="Back to conversations"><Icon name="back" /></button>
+        <Avatar tid={tid} title={t?.title ?? ''} isGroup={!!t?.isGroup} version={t?.avatar} size="small" />
         <div className="thread-head-main">
-          <h2>{t?.title ?? ''}</h2>
-          <p className="thread-head-sub">
+          <h2><button className="head-title" onClick={() => setDetailsOpen(true)} title="Conversation details">{t?.title ?? ''}</button></h2>
+          {!online && <p className="thread-head-sub narrow-only">Reconnecting to Message Hub</p>}
+          <p className={`thread-head-sub ${online ? '' : 'wide-only'}`}>
             {services.map((s, i) => (
               <Fragment key={s}>
                 {i > 0 && ', '}
@@ -233,6 +292,7 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
               </Fragment>
             ))}
             {t?.isGroup && t.members.length > 0 && <span> with {t.members.length} people</span>}
+            <HeaderTime timeZone={t?.timeZone} />
             {!!scheduled.data?.length && (
               <button className="sched-count" onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} title="Jump to the scheduled messages">
                 <ClockGlyph /> {scheduled.data.length} scheduled
@@ -240,11 +300,16 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
             )}
           </p>
         </div>
-        {t && <ArchiveControl tid={tid} archived={t.archived} hasWhatsApp={t.conversations.some((c) => c.network === 'whatsapp')} />}
-        {t && <MuteControl tid={tid} muted={t.muted} hasWhatsApp={t.conversations.some((c) => c.network === 'whatsapp')} />}
-        <button className="pill-btn" onClick={() => setFindOpen((o) => !o)} aria-expanded={findOpen}>
-          {findOpen ? 'Done' : 'Search'}
+        {t && (
+          <span className="head-wide">
+            <button className="pill-btn" onClick={() => actions.archive(tid, !t.archived)}>{t.archived ? 'Unarchive' : 'Archive'}</button>
+            <MuteControl tid={tid} muted={t.muted} hasWhatsApp={t.conversations.some((c) => c.network === 'whatsapp')} />
+          </span>
+        )}
+        <button className="icon-btn" onClick={() => setFindOpen((o) => !o)} aria-expanded={findOpen} aria-label={findOpen ? 'Close search' : 'Search this conversation'} title="Search this conversation (Ctrl+Shift+F)">
+          <Icon name={findOpen ? 'close' : 'search'} />
         </button>
+        <button className="icon-btn" onClick={() => setDetailsOpen((o) => !o)} aria-expanded={detailsOpen} aria-label="Conversation details" title="Details, photos, links and files"><Icon name="info" /></button>
       </header>
 
       {findOpen && <FindInThread tid={tid} onPick={(id) => onFocus(id)} onClose={() => setFindOpen(false)} />}
@@ -254,17 +319,28 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
           className="jump glass"
           onClick={() => (focus ? onFocus(null) : scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))}
         >
-          Jump to latest
+          <Icon name="down" size={14} /> {missed ? `${missed} new message${missed === 1 ? '' : 's'}` : 'Jump to latest'}
+        </button>
+      )}
+      {newAbove && newFrom && (
+        <button className="jump top glass" onClick={() => scrollRef.current?.querySelector('.new-sep')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+          <Icon name="up" size={14} /> {newFrom.count} unread
         </button>
       )}
 
       {t && <Composer ref={composerRef} thread={t} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSend={send} />}
 
-      {lightbox && (
-        <div className="backdrop lightbox" onClick={() => setLightbox(null)} role="dialog" aria-label="Photo">
-          <img src={lightbox} alt="" onClick={(e) => e.stopPropagation()} />
-          <button className="pill-btn close glass" onClick={() => setLightbox(null)}>Close</button>
-        </div>
+      {viewing !== null && <MediaViewer items={media} startId={viewing} onClose={() => setViewing(null)} />}
+      {detailsOpen && t && (
+        <Details
+          thread={t}
+          onClose={() => setDetailsOpen(false)}
+          onShow={(id) => {
+            // On a phone the details cover the conversation.
+            if (window.innerWidth <= 1100) setDetailsOpen(false);
+            jumpTo(id);
+          }}
+        />
       )}
     </section>
   );
@@ -318,63 +394,42 @@ function FindInThread({ tid, onPick, onClose }: { tid: string; onPick: (id: numb
   );
 }
 
-/** Archive or unarchive this conversation. New messages never un-archive it. WhatsApp chats change on the account too. */
-function ArchiveControl({ tid, archived, hasWhatsApp }: { tid: string; archived: boolean; hasWhatsApp: boolean }) {
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const toggle = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.archive(tid, !archived);
-      await Promise.all([qc.invalidateQueries({ queryKey: ['thread', tid] }), qc.invalidateQueries({ queryKey: ['threads'] })]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change the archive setting');
-    } finally {
-      setBusy(false);
-    }
-  };
+/** Grey bubbles while a conversation loads for the first time. */
+function MessagesSkeleton() {
   return (
-    <button
-      className="pill-btn"
-      disabled={busy}
-      onClick={toggle}
-      title={error ?? (hasWhatsApp ? 'Also archives it in WhatsApp on your phone.' : 'Archived chats move out of the list and stay quiet.')}
-    >
-      {archived ? (busy ? 'Unarchiving' : 'Unarchive') : busy ? 'Archiving' : 'Archive'}
-    </button>
+    <div role="status" aria-label="Loading messages">
+      {[180, 260, 140, 220, 300, 160].map((w, i) => (
+        <div key={i} className={`msg first last skeleton ${i % 3 === 1 ? 'out' : 'in'}`} aria-hidden="true"><i style={{ width: w }} /></div>
+      ))}
+    </div>
   );
 }
 
 /** Mute or unmute this conversation. WhatsApp chats change on the WhatsApp account too, so the phone matches. */
 function MuteControl({ tid, muted, hasWhatsApp }: { tid: string; muted: boolean; hasWhatsApp: boolean }) {
-  const qc = useQueryClient();
+  const actions = useThreadActions();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   const apply = async (next: boolean, hours: number | null = null) => {
     setBusy(true);
-    setError(null);
-    try {
-      await api.mute(tid, next, hours);
-      setOpen(false);
-      await Promise.all([qc.invalidateQueries({ queryKey: ['thread', tid] }), qc.invalidateQueries({ queryKey: ['threads'] })]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change the mute setting');
-    } finally {
-      setBusy(false);
-    }
+    if (await actions.mute(tid, next, hours)) setOpen(false);
+    setBusy(false);
   };
-  if (muted) {
-    return (
-      <button className="pill-btn" disabled={busy} onClick={() => apply(false)} title={error ?? undefined}>
-        {busy ? 'Unmuting' : 'Unmute'}
-      </button>
-    );
-  }
+  if (muted) return <button className="pill-btn" disabled={busy} onClick={() => apply(false)}>{busy ? 'Unmuting' : 'Unmute'}</button>;
   return (
-    <div className="mute">
+    <div className="mute" ref={ref}>
       <button className="pill-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Mute</button>
       {open && (
         <div className="mute-menu glass" role="menu">
@@ -382,7 +437,6 @@ function MuteControl({ tid, muted, hasWhatsApp }: { tid: string; muted: boolean;
           <button role="menuitem" disabled={busy} onClick={() => apply(true, 24 * 7)}>For 1 week</button>
           <button role="menuitem" disabled={busy} onClick={() => apply(true)}>Always</button>
           <p className="note">{hasWhatsApp ? 'Also mutes it in WhatsApp on your phone.' : 'Mutes it here. iPhone mute settings stay as they are.'}</p>
-          {error && <p className="form-error" role="alert">{error}</p>}
         </div>
       )}
     </div>

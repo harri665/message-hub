@@ -8,10 +8,57 @@ Rectangle {
     required property Menu menu
     signal opened()
     signal composeRequested()
+    signal preferencesRequested()
+    signal shortcutsRequested()
+    signal scheduledRequested()
+    function searchIn(title) { search.text = "in: \"" + title.replace(/"/g, "") + "\" "; search.focusEnd(); }
     function compose() { side.composeRequested(); }
     color: Theme.bar
 
     readonly property bool searching: Hub.filter.trim().length > 0
+    // The search result that is open in the chat (-1 for none), and going to another one.
+    property int resultAt: -1
+    property bool wantNext: false
+    property bool wasSearching: false
+    property int placeRow: 0      // the first chat in view when the search began
+    property string placeTid
+    function backToPlace() {
+        list.positionViewAtBeginning();
+        if (Hub.currentTid === placeTid) { if (placeRow > 0) list.positionViewAtIndex(placeRow, ListView.Beginning); return; }
+        for (let k = 0; k < list.count; ++k) if (Hub.threads.get(k).tid === Hub.currentTid) { list.positionViewAtIndex(k, ListView.Contain); break; }
+    }
+    function openResult(i, keepFocus) {
+        const n = Hub.results.count;
+        if (i < 0) return;
+        if (i >= n) { if (Hub.moreResults) { wantNext = true; Hub.loadMoreResults(); } return; }
+        const r = Hub.results.get(i);
+        resultAt = i;
+        if (keepFocus) Hub.openThread(r.tid); else side.open(r.tid);
+        Hub.revealMessage(Number(r.messageId));
+        Qt.callLater(side.showResult);
+    }
+    function showResult() {
+        const it = list.footerItem && list.footerItem.resultItem ? list.footerItem.resultItem(resultAt) : null;
+        if (!it) return;
+        const y = it.mapToItem(list, 0, 0).y;
+        if (y < 0) list.contentY += y - 8;
+        else if (y + it.height > list.height) list.contentY += y + it.height - list.height + 8;
+    }
+    function stepResult(d, keepFocus) { if (searching) openResult(resultAt < 0 ? 0 : resultAt + d, keepFocus); }
+    function endSearch() { search.text = ""; }
+    Connections {
+        target: Hub
+        function onFilterChanged() {
+            side.resultAt = -1;
+            side.wantNext = false;
+            // A search starts at its top; closing it goes back to where the list was, or to the chat it opened.
+            const on = Hub.filter.trim().length > 0;
+            if (on && !side.wasSearching) { side.placeRow = Math.max(0, list.indexAt(list.width / 2, list.contentY + 4)); side.placeTid = Hub.currentTid; }
+            side.wasSearching = on;
+            Qt.callLater(on ? list.positionViewAtBeginning : side.backToPlace);
+        }
+        function onSearchChanged() { if (side.wantNext && !Hub.searchBusy) { side.wantNext = false; if (side.resultAt + 1 < Hub.results.count) side.openResult(side.resultAt + 1, false); } }
+    }
     function focusSearch() { search.focusField(); }
     function open(tid) { Hub.openThread(tid); side.opened(); }
     // Alt+Up / Alt+Down: next or previous conversation.
@@ -32,6 +79,7 @@ Rectangle {
     // Settings: the window glass option (saved in the app's config), the version and updates.
     Item {
         id: gear
+        z: 20
         // Without traffic lights the top-left is free: the gear takes it, clear of the window buttons on the right.
         x: Platform.windowControls === "mac" ? side.width - width - 8 : 12
         y: 12
@@ -66,10 +114,12 @@ Rectangle {
             hoverEnabled: true
             onClicked: side.openSettings()
         }
+        Tip { text: "Settings"; on: gearMa.containsMouse; alignRight: Platform.windowControls === "mac" }
     }
     // New message: beside the gear (towards the middle of the header).
     Item {
         id: newBtn
+        z: 20
         x: Platform.windowControls === "mac" ? gear.x - width - 4 : gear.x + gear.width + 4
         y: 12
         width: 26
@@ -77,17 +127,16 @@ Rectangle {
         Rectangle { anchors.fill: parent; radius: 6; color: newMa.containsMouse ? Theme.ctrl : "transparent" }
         Glyph { anchors.centerIn: parent; name: "plus"; width: 15; height: 15; stroke: 1.6; color: newMa.containsMouse ? Theme.text : Theme.text2 }
         MouseArea { id: newMa; anchors.fill: parent; hoverEnabled: true; onClicked: side.compose() }
+        Tip { text: "New message (Ctrl+N)"; on: newMa.containsMouse; alignRight: Platform.windowControls === "mac" }
     }
     function openSettings() {
         const p = gear.mapToItem(side.menu, 0, gear.height + 4);
-        const set = mode => () => { Theme.glassMode = mode; };
         const items = [
-            { label: "Window glass", header: true },
-            { label: "Automatic", detail: Theme.hasShell ? (Theme.shellGlass ? "MacShell: on" : "MacShell: off") : (Theme.autoGlass ? "On" : "Off"), checked: Theme.glassMode === "auto", action: set("auto") },
-            { label: "On", checked: Theme.glassMode === "on", action: set("on") },
-            { label: "Off", checked: Theme.glassMode === "off", action: set("off") },
+            { label: "Preferences…", icon: "gear", detail: "Ctrl+,", action: () => side.preferencesRequested() },
+            { label: "Scheduled Messages…", icon: "clock", detail: Hub.allScheduled.length ? String(Hub.allScheduled.length) : "", action: () => side.scheduledRequested() },
+            { label: "Keyboard Shortcuts…", icon: "info", detail: "Ctrl+/", action: () => side.shortcutsRequested() },
             { label: "Hub", header: true },
-            { label: "Hub Settings…", detail: "Opens in the browser", action: () => Hub.openHubSettings() },
+            { label: "Hub Settings…", icon: "open", detail: "Opens in the browser", action: () => Hub.openHubSettings() },
         ];
         // Today's Cloudflare AI use: this hub's (whose it is) and what's left of the account's shared daily allowance.
         // Both open the hub's Settings, which has the details. Refreshed on every open, so the next open is current.
@@ -102,7 +151,7 @@ Rectangle {
         items.push({ label: "Messages " + Updater.version, header: true });
         if (Updater.enabled) items.push(side.updateItem());
         // Closing the window keeps the app running for notifications; this ends it for real (Ctrl+Q does the same).
-        items.push({ label: "Force Quit", detail: "Ctrl+Q", action: () => App.quit() });
+        items.push({ label: "Quit", icon: "x", detail: "Ctrl+Q", action: () => App.quit() });
         side.menu.open(p.x, p.y, items);
     }
     function updateItem() {
@@ -133,6 +182,12 @@ Rectangle {
         text: Hub.filter
         onTextChanged: Hub.filter = text
         onEscaped: side.forceActiveFocus()
+        onStepped: d => side.stepResult(d, true)
+        onAccepted: {
+            if (side.resultAt >= 0) side.openResult(side.resultAt, false);
+            else if (list.count > 0 && side.searching) side.open(Hub.threads.get(0).tid);
+            else side.openResult(0, false);
+        }
     }
 
     SidebarExtras {
@@ -154,7 +209,11 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         footer: side.searching ? resultsFooter : null
         // The Archived row (inbox) or the way back (archived list); hidden while searching.
-        header: Item {
+        header: Column {
+          width: list.width
+          // Rows that appear here after the list has loaded must not end up hidden above it.
+          onHeightChanged: if (list.contentY < 8 && !list.moving) Qt.callLater(list.positionViewAtBeginning)
+          Item {
             width: list.width
             height: !side.searching && (Hub.showArchived || Hub.archivedCount > 0) ? 44 : 0
             visible: height > 0
@@ -198,29 +257,69 @@ Rectangle {
                 hoverEnabled: true
                 onClicked: Hub.setShowArchived(!Hub.showArchived)
             }
+          }
+          Text {
+            visible: side.searching && list.count > 0
+            height: visible ? 28 : 0
+            x: 18
+            topPadding: 8
+            text: "Conversations"
+            color: Theme.text2
+            font.family: Theme.boldFont
+            font.weight: Font.DemiBold
+            font.pixelSize: 11
+          }
+          // Messages waiting to be sent, in any chat.
+          Item {
+            width: list.width
+            height: !side.searching && !Hub.showArchived && Hub.allScheduled.length > 0 ? 40 : 0
+            visible: height > 0
+            readonly property bool failed: Hub.allScheduled.some(s => s.status === "failed")
+            id: schedRow
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                radius: 10
+                color: schedMa.containsMouse ? Theme.ctrl : "transparent"
+            }
+            Glyph { x: 22; anchors.verticalCenter: parent.verticalCenter; name: "clock"; width: 16; height: 16; stroke: 1.5; color: Theme.text2 }
+            Text { x: 50; anchors.verticalCenter: parent.verticalCenter; text: "Scheduled"; color: Theme.text; font.family: Theme.boldFont; font.weight: Font.DemiBold; font.pixelSize: 13 }
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 22
+                anchors.verticalCenter: parent.verticalCenter
+                text: schedRow.failed ? "Not sent" : Hub.allScheduled.length
+                color: schedRow.failed ? Theme.danger : Theme.text2
+                font.pixelSize: 12
+            }
+            MouseArea { id: schedMa; anchors.fill: parent; hoverEnabled: true; onClicked: side.scheduledRequested() }
+          }
         }
         delegate: ThreadRow {
             id: threadRow
             width: list.width
-            onClicked: side.open(tid)
+            onClicked: { side.resultAt = -1; side.open(tid); }
             onContextRequested: (x, y) => {
                 const p = threadRow.mapToItem(side.menu, x, y);
                 const archived = Hub.showArchived;
                 const tid = threadRow.tid;
                 const items = [];
-                if (!archived) items.push({ label: threadRow.pinned ? "Unpin" : "Pin", action: () => Hub.pinThread(tid, !threadRow.pinned) });
-                if (threadRow.muted) items.push({ label: "Unmute", action: () => Hub.muteThread(tid, false, 0) });
+                if (threadRow.unread > 0) items.push({ label: "Mark as Read", icon: "check", action: () => Hub.markThreadRead(tid) });
+                else items.push({ label: "Mark as Unread", icon: "unread", action: () => Hub.markUnread(tid) });
+                if (!archived) items.push({ label: threadRow.pinned ? "Unpin" : "Pin", icon: "pin", action: () => Hub.pinThread(tid, !threadRow.pinned) });
+                if (threadRow.muted) items.push({ label: "Unmute", icon: "bell", action: () => Hub.muteThread(tid, false, 0) });
                 else items.push({ label: "Mute", header: true },
-                                { label: "For 8 Hours", action: () => Hub.muteThread(tid, true, 8) },
-                                { label: "For 1 Week", action: () => Hub.muteThread(tid, true, 24 * 7) },
-                                { label: "Always", action: () => Hub.muteThread(tid, true, 0) });
-                items.push({ label: archived ? "Unarchive" : "Archive", action: () => Hub.archiveThread(tid, !archived) });
+                                { label: "For 8 Hours", icon: "clock", action: () => Hub.muteThread(tid, true, 8) },
+                                { label: "For 1 Week", icon: "clock", action: () => Hub.muteThread(tid, true, 24 * 7) },
+                                { label: "Always", icon: "muted", action: () => Hub.muteThread(tid, true, 0) });
+                items.push({ line: true }, { label: archived ? "Unarchive" : "Archive", icon: "archive", action: () => Hub.archiveThread(tid, !archived) });
                 side.menu.open(p.x, p.y, items);
             }
         }
         // Thread rows animate into their new place when a message moves a chat to the top.
-        move: Transition { NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
-        displaced: Transition { NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
+        move: Transition { enabled: !side.searching; NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
+        displaced: Transition { enabled: !side.searching; NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
 
         Text {
             anchors.centerIn: parent
@@ -232,26 +331,55 @@ Rectangle {
         }
     }
 
+    ScrollThumb { view: list }
+
     Component {
         id: resultsFooter
         Column {
             width: list.width
-            Text {
-                x: 18
-                topPadding: 14
-                bottomPadding: 6
-                text: Hub.results.count ? "Messages" : "No messages found"
-                color: Theme.text2
-                font.family: Theme.boldFont
-                font.weight: Font.DemiBold
-                font.pixelSize: 11
+            function resultItem(i) { return found.itemAt(i); }
+            Item {
+                width: parent.width
+                height: 34
+                Text {
+                    x: 18
+                    y: 13
+                    text: Hub.results.count ? "Messages" : Hub.searchBusy ? "Searching messages…" : "No messages found"
+                    color: Theme.text2
+                    font.family: Theme.boldFont
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 11
+                }
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 20
+                    y: 13
+                    visible: Hub.results.count > 0
+                    text: Hub.results.count + (Hub.moreResults ? "+" : "")
+                    color: Theme.text3
+                    font.pixelSize: 11
+                }
             }
             Repeater {
+                id: found
                 model: Hub.results
-                delegate: ThreadRow {
+                delegate: SearchResult {
                     width: list.width
-                    onClicked: side.open(tid)
+                    selected: side.resultAt === index
+                    opacity: Hub.searchBusy && !Hub.moreResults ? 0.55 : 1
+                    onClicked: side.openResult(index, false)
                 }
+            }
+            Item {
+                width: parent.width
+                height: visible ? 40 : 0
+                visible: Hub.moreResults && Hub.results.count > 0
+                PillButton { anchors.centerIn: parent; label: "Show More"; busy: Hub.searchBusy; onClicked: Hub.loadMoreResults() }
+            }
+            AiResults {
+                width: list.width
+                visible: Hub.aiOn && Hub.filter.trim().length >= 3
+                onOpened: (tid, messageId) => { side.resultAt = -1; side.open(tid); Hub.revealMessage(messageId); }
             }
         }
     }

@@ -17,9 +17,10 @@ import {
 import { approveSendRequest, listSendRequests, rejectSendRequest, sendText } from '../outbox.js';
 import { attachmentFile } from '../attachments.js';
 import {
-  checkAddress, convertVoice, findContacts, forgetSocket, react, REACTIONS, reportActivity, setTyping, startConversation, updatePresence,
+  checkAddress, convertVoice, findContacts, react, REACTIONS, setTyping, startConversation, updatePresence,
   type ComposeService,
 } from '../actions.js';
+import { personTimeZone, setTimeZone, timeZoneChoices } from '../timezones.js';
 import { archivedSummary, listThreads, searchMessages, threadConversations, threadMessages, type SearchFilter } from '../queries.js';
 
 const THUMB_WIDTHS = new Set([320, 640, 1280]);
@@ -110,7 +111,8 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
     }
     broadcast(ev);
   });
-  // A socket that stops reporting activity (sleeping laptop) should not keep WhatsApp marked online.
+  // Offline on WhatsApp unless I am typing there: settles it after a restart, and retries when WhatsApp couldn't be told.
+  updatePresence(wa).catch(() => {});
   setInterval(() => updatePresence(wa).catch(() => {}), 30_000).unref();
 
   app.get('/api/live', { websocket: true }, async (socket, req) => {
@@ -132,23 +134,9 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
     }
     sockets.add(socket);
     const ping = setInterval(() => socket.ping(), 30_000);
-    // The page reports whether it is in use ({type:'activity', active, tid}); WhatsApp shows this device online while it is.
-    socket.on('message', (raw) => {
-      let msg: any;
-      try {
-        msg = JSON.parse(String(raw).slice(0, 1000));
-      } catch {
-        return;
-      }
-      if (msg?.type === 'activity') {
-        const tid = typeof msg.tid === 'string' && /^[pc]\d+$/.test(msg.tid) ? msg.tid : null;
-        reportActivity(wa, socket, !!msg.active, tid).catch(() => {});
-      }
-    });
     socket.on('close', () => {
       sockets.delete(socket);
       clearInterval(ping);
-      forgetSocket(wa, socket);
     });
   });
 
@@ -215,6 +203,8 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
         archived: convs.every((c) => c.archived),
         pinned: convs.some((c) => !!c.pinned_at),
         muted: convs.every((c) => !!c.muted_until && new Date(c.muted_until) > new Date()),
+        /** Where the person lives (IANA name), or null when it isn't set. Always null for groups. */
+        timeZone: personId ? await personTimeZone(personId) : null,
         title: convs[0].title ?? name ?? members.map((m) => m.name ?? m.address).join(', '),
         conversations: convs.map((c) => ({
           id: c.id, network: c.network, title: c.title, lastMessageAt: c.last_message_at, unread: c.unread_count,
@@ -277,6 +267,13 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
       });
     }
 
+    // The time zone of the person a thread is with, so the apps can show what time it is for them. Kept on the person,
+    // so it is the same for their iMessage and WhatsApp chats. Private to the hub. null clears it.
+    r.post<{ Params: { tid: string }; Body: { timeZone?: string | null } }>('/api/threads/:tid/time-zone', async (req) => ({
+      ok: true, timeZone: await setTimeZone(req.params.tid, req.body?.timeZone),
+    }));
+    r.get('/api/time-zones', async () => timeZoneChoices());
+
     // Archive or unarchive every chat in a thread (a person's 1:1 chats are one thread). A thread counts as archived
     // when all its chats are; new messages never un-archive it. WhatsApp chats are archived on the account too, so the
     // phone matches; iMessage has no archive the Mac can read or change, so those are archived in Message Hub only.
@@ -309,6 +306,17 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
           await q('update conversation set unread_count = 0 where id = $1', [c.id]);
           emitLive({ type: 'conversation-updated', conversationId: c.id });
         }
+      }
+      return { ok: true };
+    });
+
+    // Mark a thread unread as a reminder. Only in the hub: the phone and WhatsApp keep it as read, and opening it clears it.
+    r.post<{ Params: { tid: string } }>('/api/threads/:tid/unread', async (req, reply) => {
+      const convs = await threadConversations(req.params.tid);
+      if (!convs.length) return reply.code(404).send({ error: 'thread not found' });
+      if (convs.every((c) => c.unread_count === 0)) {
+        await q('update conversation set unread_count = 1 where id = $1 and unread_count = 0', [convs[0].id]);
+        emitLive({ type: 'conversation-updated', conversationId: convs[0].id });
       }
       return { ok: true };
     });

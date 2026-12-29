@@ -1,3 +1,4 @@
+#include <QDateTime>
 #include <QDir>
 #include <QFont>
 #include <QGuiApplication>
@@ -7,6 +8,9 @@
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJSEngine>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QMouseEvent>
 #include <QLocalServer>
 #include <QMimeDatabase>
 #include <QLocalSocket>
@@ -243,6 +247,51 @@ void App::dev(const QString &cmd) {
     else if (verb == "schedule-ui" && w) {  // open the schedule picker for this text, as the clock button does
         if (auto *v = w->findChild<QObject *>("threadView")) QMetaObject::invokeMethod(v, "devSchedule", Q_ARG(QVariant, arg));
     }
+    // key <sequence> | mouse <move|click|right|drag> <x> <y> [<x2> <y2>]: real input events, for testing without a display.
+    else if (verb == "key" && w) {
+        const auto keys = QKeySequence::fromString(arg);
+        for (int i = 0; i < keys.count(); ++i)
+            for (auto type : {QEvent::KeyPress, QEvent::KeyRelease})
+                QCoreApplication::postEvent(w, new QKeyEvent(type, keys[i].key(), keys[i].keyboardModifiers(),
+                    keys[i].keyboardModifiers() == Qt::NoModifier && keys[i].key() < 0x80 ? QString(QChar(int(keys[i].key()))).toLower() : QString()));
+    }
+    else if (verb == "wheel" && w) {  // wheel <x> <y> <angle>: one turn of the mouse wheel (120 is a notch, up)
+        const QPointF p(arg.section(' ', 0, 0).toDouble(), arg.section(' ', 1, 1).toDouble());
+        QWheelEvent e(p, w->mapToGlobal(p), {}, {0, arg.section(' ', 2, 2).toInt()}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        e.setTimestamp(quint64(QDateTime::currentMSecsSinceEpoch()));
+        QCoreApplication::sendEvent(w, &e);
+    }
+    else if (verb == "mouse" && w) {
+        const QString what = arg.section(' ', 0, 0);
+        const QPointF p(arg.section(' ', 1, 1).toDouble(), arg.section(' ', 2, 2).toDouble());
+        const QPointF q = what == "drag" ? QPointF(arg.section(' ', 3, 3).toDouble(), arg.section(' ', 4, 4).toDouble()) : p;
+        const auto button = what == "right" ? Qt::RightButton : Qt::LeftButton;
+        // Spread over time, with timestamps, as from a real mouse: lists tell a click from a drag by them.
+        int at = 0;
+        auto post = [&at, w](QEvent::Type t, QPointF pos, Qt::MouseButton b, Qt::MouseButtons held) {
+            QTimer::singleShot(at += 15, w, [=] {
+                QMouseEvent e(t, pos, w->mapToGlobal(pos), b, held, Qt::NoModifier);
+                e.setTimestamp(quint64(QDateTime::currentMSecsSinceEpoch()));
+                QCoreApplication::sendEvent(w, &e);
+            });
+        };
+        post(QEvent::MouseMove, p, Qt::NoButton, Qt::NoButton);
+        if (what == "move") return;
+        post(QEvent::MouseButtonPress, p, button, button);
+        if (p != q) for (int i = 1; i <= 8; ++i) post(QEvent::MouseMove, p + (q - p) * i / 8.0, Qt::NoButton, button);
+        post(QEvent::MouseButtonRelease, q, button, Qt::NoButton);
+    }
+    // ui preferences | shortcuts | scheduled | details | emoji | newest: opens that part of the window.
+    else if (verb == "ui" && w) QMetaObject::invokeMethod(w, "devOpen", Q_ARG(QVariant, arg));
+    else if (verb == "files") {  // files <path>;<path>: sends them in the open chat, as Send does with files waiting
+        QList<QUrl> urls;
+        for (const QString &p : arg.split(';', Qt::SkipEmptyParts)) urls << QUrl::fromLocalFile(p);
+        Hub::instance()->sendFiles(urls, 0);
+    }
+    else if (verb == "unread") Hub::instance()->markUnread(arg);
+    else if (verb == "undo") Hub::instance()->undoArchive();
+    else if (verb == "tonew") Hub::instance()->jumpToNew();
+    else if (verb == "theme") Theme::instance()->setSchemeMode(arg);  // light | dark | auto
     else if (verb == "settings" && w) {
         if (auto *s = w->findChild<QObject *>("sidebar")) QMetaObject::invokeMethod(s, "openSettings");
     }

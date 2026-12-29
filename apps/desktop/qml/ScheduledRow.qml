@@ -20,7 +20,7 @@ Item {
     function openMenu(x, y) {
         if (row.sending) return;
         const entries = [];
-        entries.push({ label: row.failed ? "Edit and Rescheduleâ€¦" : "Editâ€¦", action: () => row.editRequested(row.model) });
+        entries.push({ label: row.failed ? "Edit and Reschedule…" : "Edit…", action: () => row.editRequested(row.model) });
         entries.push({ label: row.failed ? "Try Again Now" : "Send Now", action: () => Hub.sendScheduledNow(row.model.id) });
         entries.push({ label: row.failed ? "Discard" : "Cancel Sending", action: () => Hub.cancelScheduled(row.model.id) });
         row.menuRequested(bubble, x, y, entries);
@@ -91,7 +91,7 @@ Item {
             // The error can be long; keep it to the width of the pane.
             width: Math.min(implicitWidth, row.width - 120)
             elide: Text.ElideRight
-            text: row.sending ? "Sendingâ€¦"
+            text: row.sending ? "Sending…"
                 : row.failed ? (row.model.error || "Not sent")
                 : "Sends " + Hub.sendsLabel(row.model.sendMs) + (row.model.retrying ? " (trying again soon)" : "")
             color: row.failed ? Theme.danger : Theme.text2

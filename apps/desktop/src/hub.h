@@ -39,6 +39,10 @@ class Hub : public QObject {
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(bool hasOlder READ hasOlder NOTIFY olderChanged)
     Q_PROPERTY(bool loadingOlder READ loadingOlder NOTIFY olderChanged)
+    // The view shows messages around an old one (a search result), with newer ones not loaded in between.
+    Q_PROPERTY(bool detached READ detached NOTIFY detachedChanged)
+    Q_PROPERTY(bool searchBusy READ searchBusy NOTIFY searchChanged)
+    Q_PROPERTY(bool moreResults READ moreResults NOTIFY searchChanged)
     Q_PROPERTY(int unreadTotal READ unreadTotal NOTIFY unreadTotalChanged)
     Q_PROPERTY(bool showArchived READ showArchived NOTIFY archivedChanged)
     Q_PROPERTY(int archivedCount READ archivedCount NOTIFY archivedChanged)
@@ -78,6 +82,9 @@ public:
     QVariantMap current() const { return m_detail; }
     bool hasOlder() const { return m_hasOlder; }
     bool loadingOlder() const { return m_loadingOlder; }
+    bool detached() const { return m_detached; }
+    bool searchBusy() const { return m_searchBusy; }
+    bool moreResults() const { return m_moreResults; }
     int unreadTotal() const { return m_unreadTotal; }
     bool showArchived() const { return m_showArchived; }
     int archivedCount() const { return m_archivedCount; }
@@ -91,6 +98,9 @@ public:
     Q_INVOKABLE void openThread(const QString &tid);
     Q_INVOKABLE void closeThread();
     Q_INVOKABLE void loadOlder();
+    Q_INVOKABLE void loadNewer();   // while detached: the next page towards the newest message
+    Q_INVOKABLE void showLatest();  // back from an old message to the newest page
+    Q_INVOKABLE void loadMoreResults();
     Q_INVOKABLE void send(const QString &text, int conversationId, int replyToId);
     Q_INVOKABLE void retry(const QString &localKey);
     // The system's file picker; the chosen files come back through filesChosen() (the composer stages them).
@@ -145,7 +155,7 @@ public:
     Q_INVOKABLE void openLink(const QString &url);
     // Link cards (linkpreviews.cpp): the hub's preview for a message's link; empty until linkPreviewReady(messageId).
     Q_INVOKABLE QVariant linkPreview(qint64 messageId);
-    Q_INVOKABLE QString linkHtml(const QString &text) const;
+    Q_INVOKABLE QString linkHtml(const QString &text, bool whatsapp = false) const;
     Q_INVOKABLE void clearError() { setError({}); }
 
     // ---- new conversations (compose.cpp) ----
@@ -220,7 +230,121 @@ private:
     QTimer m_statusTimer;
     QNetworkReply *m_statusReply = nullptr;
 
+    // ---- ai.cpp ----
+    Q_PROPERTY(bool aiOn READ aiOn NOTIFY aiUsageChanged)  // the hub's AI features are set up
+    // Messages that match the search by meaning: [{ tid, title, time, text, messageId }], and how the search is going.
+    Q_PROPERTY(QVariantList aiHits READ aiHits NOTIFY aiSearchChanged)
+    Q_PROPERTY(bool aiSearching READ aiSearching NOTIFY aiSearchChanged)
+    Q_PROPERTY(QString aiSearchError READ aiSearchError NOTIFY aiSearchChanged)
+    // The answer to the search as a question: { text, model, error, sources: [{ n, ...as aiHits }] }, empty for none.
+    Q_PROPERTY(QVariantMap aiAnswer READ aiAnswer NOTIFY aiAnswerChanged)
+    Q_PROPERTY(bool aiAsking READ aiAsking NOTIFY aiAnswerChanged)
+public:
+    bool aiOn() const { return !m_aiUsage.isEmpty(); }
+    QVariantList aiHits() const { return m_aiHits; }
+    bool aiSearching() const { return m_aiSearching; }
+    QString aiSearchError() const { return m_aiSearchError; }
+    QVariantMap aiAnswer() const { return m_aiAnswer; }
+    bool aiAsking() const { return m_aiAsking; }
+    Q_INVOKABLE void askAi();  // answers what is in the search box
+    // Three replies in my style for the open chat: suggestionsReady(). Nothing is sent.
+    Q_INVOKABLE void suggestReplies();
+private:
+    void aiFilterChanged();    // the search box changed: old results go, new ones come after a pause in typing
+    void aiSearch();
+    QVariantMap aiHit(const QJsonObject &o) const;
+    static QString shortTime(const QVariant &iso);
+    QNetworkReply *callAi(const QByteArray &verb, const QString &path, const QByteArray &body = {});
+    QVariantList m_aiHits;
+    bool m_aiSearching = false;
+    QString m_aiSearchError;
+    QVariantMap m_aiAnswer;
+    bool m_aiAsking = false;
+    QTimer m_aiTimer;
+
+    // ---- extras.cpp ----
+    // Every message waiting to be sent, in all chats: [{ id, tid, title, text, service, status, error, sendMs }].
+    Q_PROPERTY(QVariantList allScheduled READ allScheduled NOTIFY allScheduledChanged)
+    // Messages that were unread when the open chat was opened: how many, and whether the first of them is loaded.
+    Q_PROPERTY(int newCount READ newCount NOTIFY newChanged)
+    Q_PROPERTY(int newRow READ newRow NOTIFY newChanged)  // row of the first new message, -1 while it isn't loaded
+    // The window's size last time (and whether it was maximized), kept in the config.
+    Q_PROPERTY(QSize windowSize READ windowSize CONSTANT)
+    Q_PROPERTY(bool windowMaximized READ windowMaximized CONSTANT)
+    // Enter sends the message (Shift+Enter for a new line); off: Enter makes a new line and Ctrl+Enter sends.
+    Q_PROPERTY(bool enterSends READ enterSends WRITE setEnterSends NOTIFY enterSendsChanged)
+public:
+    QVariantList allScheduled() const { return m_allScheduled; }
+    int newCount() const { return m_newCount; }
+    int newRow() const { return m_newRow; }
+    bool enterSends() const { return m_enterSends; }
+    void setEnterSends(bool on);
+    QSize windowSize() const { return m_windowSize; }
+    bool windowMaximized() const { return m_windowMaximized; }
+    Q_INVOKABLE void rememberWindow(int width, int height, bool maximized);
+    Q_INVOKABLE void refreshAllScheduled();
+    // Scroll to the first message that was new, loading older pages until it is there.
+    Q_INVOKABLE void jumpToNew();
+    // Mark a chat unread (in the hub only: the phone and WhatsApp aren't told) or read. The open chat closes first,
+    // or it would be read again at once.
+    Q_INVOKABLE void markUnread(const QString &tid);
+    Q_INVOKABLE void markThreadRead(const QString &tid) { markRead(tid); }
+    // Puts the last archived (or unarchived) chat back, with its pin.
+    Q_INVOKABLE void undoArchive();
+    // Photos, videos, links and files of a chat (kind: image, video, link, file), a page at a time: sharedReady().
+    Q_INVOKABLE void loadShared(const QString &tid, const QString &kind, int offset);
+    // Emoji picked lately, newest first, kept with the session's cache.
+    Q_INVOKABLE QStringList recentEmoji();
+    Q_INVOKABLE void noteEmoji(const QString &emoji);
+    // The time zone of the person in a 1:1 chat (IANA name, "" clears it), kept in the hub for all their chats.
+    // timeZoneSaved() reports the outcome.
+    Q_INVOKABLE void setTimeZone(const QString &tid, const QString &zone);
+    // The zones to choose from, from the hub: timeZonesReady() with [{ id, name, offset, search }].
+    Q_INVOKABLE void loadTimeZones();
+    // What time it is in a zone: { time: "3:41 AM", day: "" | "tomorrow" | "yesterday" | a weekday, full }. Empty for no zone.
+    Q_INVOKABLE QVariantMap theirTime(const QString &zone) const;
+    Q_INVOKABLE void copyWithNotice(const QString &text, const QString &notice) { copyText(text); emit this->notice(notice, false); }
+private:
+    void queueSend(const QString &tid, std::function<void()> job);  // one send at a time per chat, in order
+    void sendDone(const QString &tid);
+    void startUpload(const QString &tid, const QVariantMap &p);
+    void setPendingState(const QString &tid, const QString &key, const QString &state);
+    void stashPending();     // the open chat's unsent and unconfirmed messages, kept while another chat is open
+    void loadOutbox();
+    void saveOutbox() const;  // failed messages survive quitting
+    void findNew();
+    void resetNew(int count);
+    QHash<QString, QList<QVariantMap>> m_stash;
+    QHash<QString, QList<std::function<void()>>> m_sendQueue;
+    QSet<QString> m_sendingIn;
+    QVariantList m_allScheduled;
+    int m_newCount = 0;
+    int m_newRow = -1;
+    qint64 m_newId = 0;
+    bool m_newFresh = false;  // the newest page has come from the hub, so counting back from the end is right
+    bool m_wantNew = false;
+    bool m_enterSends = true;
+    QSize m_windowSize{1000, 700};
+    bool m_windowMaximized = false;
+    void replyFromNotification(const QString &tid, const QString &text);
+    QHash<QString, QString> m_notifyReplies;  // tid -> text on its way out, to keep it if it fails
+    QHash<QString, qint64> m_notifiedAt;      // tid -> when its notification went up
+    qint64 m_threadsAskedAt = 0;
+    struct { QString tid; bool archived = false; bool pinned = false; } m_undo;
+    QStringList m_recentEmoji;
+    bool m_recentLoaded = false;
+
 signals:
+    void aiSearchChanged();
+    void aiAnswerChanged();
+    void suggestionsReady(const QString &tid, const QStringList &replies);  // empty when it did not work (see notice)
+    void allScheduledChanged();
+    void newChanged();
+    void enterSendsChanged();
+    void notice(const QString &text, bool canUndo);  // a short confirmation; canUndo: undoArchive() takes it back
+    void sharedReady(const QString &tid, const QString &kind, int offset, const QVariantList &items, bool more, const QString &error);
+    void timeZoneSaved(const QString &tid, bool ok);
+    void timeZonesReady(const QVariantList &zones, const QString &error);
     void originalReady(qint64 id, const QUrl &url);
     void serverChanged();
     void signedInChanged();
@@ -230,6 +354,8 @@ signals:
     void filterChanged();
     void currentChanged();
     void olderChanged();
+    void detachedChanged();
+    void searchChanged();
     void unreadTotalChanged();
     void archivedChanged();
     void aiUsageChanged();
@@ -276,16 +402,19 @@ private:
     void refreshScheduled();
     void loadArchived();
     void tryReveal();
+    void loadAround(qint64 id);
+    void refreshWindow();
+    void setDetached(bool on);
     void applyMessages();
     void markRead(const QString &tid);
     qint64 newestId() const;
     void moveToTop(const QString &tid, const QString &text);
-    void search(const QString &q);
+    void search(const QString &q, int offset = 0);
+    void setSearchState(bool busy, bool more);
     void scheduleThreads(int ms);
     void sortThreads();
     void redecorateThreads();
     void uploadFile(const QString &path, int conversationId, const QString &caption, bool voice);
-    void reportActivity();
     void loadDrafts();
     void loadReactions();
     void dropTyping(const QString &tid, const QString &who = {});
@@ -324,7 +453,15 @@ private:
     QTimer m_messagesTimer;  // coalesces open-thread refreshes
     QTimer m_searchTimer;
     QTimer m_detailTimer;    // coalesces open-thread detail refreshes (pins)
+    QString m_threadView;  // the search and filters the thread list was last built for
     qint64 m_revealId = 0;
+    qint64 m_anchorId = 0;            // while detached: the message the window was opened at, or the last one reacted to
+    QList<QVariantMap> m_latest;      // while detached: the newest page, for going back at once
+    bool m_detached = false;
+    bool m_loadingAround = false;
+    bool m_loadingNewer = false;
+    bool m_searchBusy = false;
+    bool m_moreResults = false;
     QTimer m_clock;          // keeps "Yesterday" / weekday labels right
     QNetworkReply *m_threadsReply = nullptr;
 
@@ -353,7 +490,6 @@ private:
     struct Typist { QString who; QString name; bool audio; qint64 until; };
     QHash<QString, QList<Typist>> m_typing;  // tid -> who is typing there
     QTimer m_typingSweep;
-    QTimer m_activityTimer;     // repeats "this app is in use" for WhatsApp's online status
     QHash<QString, QString> m_drafts;
     QTimer m_draftsTimer;       // coalesces writes of drafts.json
     bool m_recording = false;

@@ -5,18 +5,21 @@ import {
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, SERVICE_LABEL, type Message, type ThreadDetail } from '../api.ts';
-import { caretOffset, findComplete, findTrigger, searchEmoji } from '../emoji/emoji.ts';
+import { caretOffset, findComplete, findTrigger, noteRecentEmoji, searchEmoji } from '../emoji/emoji.ts';
 import { fileSize, serviceClass } from '../format.ts';
 import { getDraft, setDraft } from '../stores.ts';
 import { ScheduleDialog } from './ScheduleDialog.tsx';
 import { useAiEnabled } from '../aiStatus.ts';
-import type { Pending } from './ThreadView.tsx';
+import { usePrefs } from '../prefs.ts';
+import type { NewSend } from '../outgoing.ts';
+import { EmojiPicker } from './EmojiPicker.tsx';
+import { Icon } from './Icon.tsx';
 
 interface Props {
   thread: ThreadDetail;
   replyTo: Message | null;
   onClearReply: () => void;
-  onSend: (p: Omit<Pending, 'key' | 'status'>) => void;
+  onSend: (p: NewSend) => void;
 }
 
 interface Staged { id: string; file: File; preview: string | null }
@@ -31,6 +34,8 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [scheduling, setScheduling] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const { enterSends } = usePrefs();
   const qc = useQueryClient();
   // Default to the conversation with the most recent activity; a reply goes back where the original came from.
   const [convId, setConvId] = useState<number>(thread.conversations[0]?.id);
@@ -113,7 +118,10 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
   // Previews are object URLs: free them when a file is removed or the composer goes away.
   const stagedRef = useRef(staged);
   stagedRef.current = staged;
-  useEffect(() => () => stagedRef.current.forEach((s) => s.preview && URL.revokeObjectURL(s.preview)), []);
+  useEffect(() => () => {
+    for (const s of stagedRef.current) if (s.preview) URL.revokeObjectURL(s.preview);
+    stagedRef.current = [];
+  }, []);
 
   const addFiles = useCallback((files: File[]) => {
     if (!files.length) return;
@@ -202,8 +210,13 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
     if (staged.length) {
       // Files go one by one; the text rides along with the last one (as its caption on WhatsApp).
       staged.forEach((s, i) =>
-        onSend({ file: s.file, previewUrl: s.preview ?? undefined, text: i === staged.length - 1 ? body || undefined : undefined, conversationId: conv.id, service: conv.lastService }),
+        onSend({
+          file: s.file, previewUrl: s.preview ?? undefined, text: i === staged.length - 1 ? body || undefined : undefined,
+          conversationId: conv.id, service: conv.lastService,
+        }),
       );
+      // The previews now belong to the messages being sent, which free them; closing the chat must not.
+      stagedRef.current = [];
       setStaged([]);
     } else {
       onSend({ text: body, conversationId: conv.id, service: conv.lastService, replyToId: replyTo?.id });
@@ -212,6 +225,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
     setDraft(tid, '');
     setNotice(null);
     setSuggestions(null);
+    setEmojiOpen(false);
     onClearReply();
     areaRef.current?.focus();
   };
@@ -276,6 +290,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
   const pick = (i: number) => {
     const m = matches[i];
     if (!m || !trigger) return;
+    noteRecentEmoji(m.emoji);
     const after = text.slice(caret);
     const gap = /^\s/.test(after) ? '' : ' ';
     const next = text.slice(0, trigger.start) + m.emoji + gap + after;
@@ -283,6 +298,17 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
     changeText(next);
     setCaret(nextCaret.current);
     areaRef.current?.focus();
+  };
+
+  /** From the emoji picker: put it where the cursor was and leave the cursor after it, without closing the picker. */
+  const insertEmoji = (emoji: string) => {
+    const el = areaRef.current;
+    const from = el?.selectionStart ?? text.length;
+    const to = el?.selectionEnd ?? from;
+    noteRecentEmoji(emoji);
+    changeText(text.slice(0, from) + emoji + text.slice(to));
+    nextCaret.current = from + emoji.length;
+    setCaret(nextCaret.current);
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -304,7 +330,8 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
         return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    const sends = e.ctrlKey || e.metaKey || (enterSends && !e.shiftKey);
+    if (e.key === 'Enter' && sends && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
     }
@@ -348,6 +375,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
 
   return (
     <form ref={setFormRef} className={`composer glass ${serviceClass(conv.lastService)}`} onSubmit={submit}>
+      {emojiOpen && <EmojiPicker onPick={insertEmoji} onClose={() => { setEmojiOpen(false); areaRef.current?.focus(); }} />}
       {dragging && <div className="drop-hint">Drop to attach</div>}
       {replyTo && (
         <div className="composer-reply">
@@ -370,7 +398,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
       )}
       {notice && <p className="composer-notice" role="status">{notice}</p>}
       {suggestions && (
-        <div className="suggestions" role="group" aria-label="Suggested replies">
+        <div className="reply-suggestions" role="group" aria-label="Suggested replies">
           {suggestions.map((s) => (
             <button key={s} type="button" className="suggestion-chip" onClick={() => pickSuggestion(s)} title="Put this in the message box">
               {s}
@@ -411,10 +439,17 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
               ))}
             </div>
           )}
-          <button type="button" className="pill-btn" onClick={() => fileRef.current?.click()}>Attach</button>
-          {aiEnabled && (
-            <button type="button" className="pill-btn" onClick={suggest} disabled={suggesting} title="Suggest replies with AI (you choose what to send)">
-              {suggesting ? 'Thinking' : 'Suggest'}
+          <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} aria-label="Attach files" title="Attach files"><Icon name="plus" /></button>
+          {aiEnabled && !text.trim() && (
+            <button
+              type="button"
+              className={`icon-btn ${suggesting ? 'busy' : ''}`}
+              onClick={suggest}
+              disabled={suggesting}
+              aria-label={suggesting ? 'Thinking of replies' : 'Suggest replies'}
+              title="Suggest replies with AI (you choose what to send)"
+            >
+              <Icon name="sparkle" />
             </button>
           )}
           <input
@@ -434,6 +469,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
             placeholder={staged.length ? 'Add a message (optional)' : label}
             onChange={onChange}
             onKeyDown={onKey}
+            enterKeyHint={enterSends ? 'send' : 'enter'}
             onKeyUp={(e) => track(e.currentTarget)}
             onClick={(e) => track(e.currentTarget)}
             onPaste={onPaste}
@@ -443,12 +479,13 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
             }}
             aria-label={`Write a ${label} message`}
           />
+          <button type="button" className="icon-btn emoji-btn" data-emoji-toggle onClick={() => setEmojiOpen((o) => !o)} aria-expanded={emojiOpen} aria-label="Emoji" title="Emoji"><Icon name="smile" /></button>
           {!text.trim() && !staged.length ? (
-            <button type="button" className="pill-btn" onClick={startRecording} title="Record a voice message">Record</button>
+            <button type="button" className="icon-btn" onClick={startRecording} aria-label="Record a voice message" title="Record a voice message"><Icon name="mic" /></button>
           ) : (
             <>
-              <button type="button" className="pill-btn schedule-btn" onClick={openSchedule} disabled={!canSchedule} title="Send later" aria-label="Schedule message">Schedule</button>
-              <button className="pill-btn btn-send" onContextMenu={(e) => { if (canSchedule) { e.preventDefault(); openSchedule(); } }} title="Right-click to schedule">Send</button>
+              <button type="button" className="icon-btn" onClick={openSchedule} disabled={!canSchedule} title={staged.length ? 'Files can\'t be scheduled' : 'Send later'} aria-label="Schedule message"><Icon name="clock" /></button>
+              <button className="icon-btn btn-send" onContextMenu={(e) => { if (canSchedule) { e.preventDefault(); openSchedule(); } }} aria-label="Send" title="Send (right-click to schedule)"><Icon name="up" /></button>
             </>
           )}
         </div>

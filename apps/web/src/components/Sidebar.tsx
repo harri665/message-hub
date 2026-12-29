@@ -6,7 +6,12 @@ import { Avatar } from './Avatar.tsx';
 import { Highlight } from './Highlight.tsx';
 import { AiSearch } from './AiSearch.tsx';
 import { useAiEnabled } from '../aiStatus.ts';
+import { useConnected } from '../live.ts';
+import { useOutgoing, type Pending } from '../outgoing.ts';
 import { useDrafts, useTyping } from '../stores.ts';
+import { useThreadActions } from '../threadActions.ts';
+import { Menu } from './Menu.tsx';
+import { useAllScheduled } from './ScheduledSheet.tsx';
 import { useLongPress } from '../longPress.ts';
 import { allOperators, complete, freeText, type Completion, type Suggestion } from '../searchSuggest.ts';
 
@@ -32,8 +37,10 @@ function preview(t: ThreadSummary) {
   return body;
 }
 
-/** Typing beats a draft, and a draft beats the last message, as in Messages and WhatsApp. */
-function RowPreview({ t, typing, draft }: { t: ThreadSummary; typing: boolean; draft?: string }) {
+/** A message that failed to send comes first. Then typing beats a draft, and a draft beats the last message, as in Messages and WhatsApp. */
+function RowPreview({ t, typing, draft, unsent }: { t: ThreadSummary; typing: boolean; draft?: string; unsent?: Pending[] }) {
+  const failed = unsent?.find((p) => p.status === 'failed');
+  if (failed) return <span className="thread-preview"><span className="draft-tag">Not sent:</span> {failed.text ?? failed.file?.name ?? 'Attachment'}</span>;
   if (typing) return <span className="thread-preview typing-text">typing...</span>;
   if (draft?.trim()) {
     return (
@@ -47,12 +54,13 @@ function RowPreview({ t, typing, draft }: { t: ThreadSummary; typing: boolean; d
 
 const SEARCH_PAGE = 40;
 
-export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
+export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings, onScheduled }: {
   activeTid: string | null;
   composing: boolean;
   onOpen: (tid: string, messageId?: number) => void;
   onNew: () => void;
   onSettings: () => void;
+  onScheduled: () => void;
 }) {
   const qc = useQueryClient();
   const drafts = useDrafts();
@@ -63,38 +71,11 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
   const archivedInfo = useQuery({ queryKey: ['threads', 'archived-summary'], queryFn: api.archivedSummary, refetchInterval: 60_000 });
   const archivedCount = archivedInfo.data?.archivedCount ?? 0;
   const archivedUnread = archivedInfo.data?.archivedUnread ?? 0;
-  const [menu, setMenu] = useState<{ tid: string; x: number; y: number; archived: boolean; pinned: boolean } | null>(null);
-  const [toast, setToast] = useState<{ tid: string; archived: boolean } | null>(null);
-  const setArchived = async (tid: string, archived: boolean) => {
-    setMenu(null);
-    try {
-      await api.archive(tid, archived);
-      setToast({ tid, archived });
-      setTimeout(() => setToast((t) => (t?.tid === tid ? null : t)), 6000);
-    } catch (e) {
-      setToast(null);
-      alert(e instanceof Error ? e.message : 'Could not change the archive setting');
-    }
-    qc.invalidateQueries({ queryKey: ['threads'] });
-    qc.invalidateQueries({ queryKey: ['thread', tid] });
-  };
-  const setPinned = async (tid: string, pinned: boolean) => {
-    setMenu(null);
-    try {
-      await api.pinThread(tid, pinned);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not change the pin');
-    }
-    qc.invalidateQueries({ queryKey: ['threads'] });
-    qc.invalidateQueries({ queryKey: ['thread', tid] });
-  };
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    window.addEventListener('click', close);
-    window.addEventListener('keydown', close);
-    return () => { window.removeEventListener('click', close); window.removeEventListener('keydown', close); };
-  }, [menu]);
+  const [menu, setMenu] = useState<{ t: ThreadSummary; at: { x: number; y: number }; muting?: boolean } | null>(null);
+  const actions = useThreadActions();
+  const outgoing = useOutgoing();
+  const scheduledCount = useAllScheduled().data?.length ?? 0;
+  const online = useConnected();
   // Pointing at a conversation starts loading it, so it's usually ready by the time it's clicked.
   const prefetch = (tid: string) => {
     qc.prefetchQuery({ queryKey: ['thread', tid], queryFn: () => api.thread(tid) });
@@ -173,6 +154,29 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
     }
     return list;
   }, [threads.data, filter, deferred]);
+
+  // Alt+Up and Alt+Down walk through the list as it is shown.
+  const step = useRef<(by: number) => void>(() => {});
+  step.current = (by) => {
+    const at = filtered.findIndex((t) => t.tid === activeTid);
+    const next = at < 0 ? filtered[0] : filtered[at + by];
+    if (next) onOpen(next.tid);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      step.current(e.key === 'ArrowUp' ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // The open conversation stays in view in the list.
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeTid]);
 
   const s = status.data;
   let banner: { text: string; warn: boolean } | null = null;
@@ -266,13 +270,14 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
           ))}
         </div>
       </div>
-      {banner && (
+      {!online && <p className="banner warn" role="status">Can't reach Message Hub. Reconnecting; what you see may be out of date.</p>}
+      {online && banner && (
         <button className={`banner ${banner.warn ? 'warn' : ''}`} onClick={onSettings}>
           {banner.text}
         </button>
       )}
-      <nav className="thread-list" aria-label="Conversations">
-        {threads.isPending && <p className="list-note">Loading conversations</p>}
+      <nav className="thread-list" aria-label="Conversations" ref={listRef}>
+        {threads.isPending && <ListSkeleton />}
         {threads.isError && <p className="list-note">Could not load conversations. {threads.error.message}</p>}
         {threads.data && !threads.data.length && (
           <p className="list-note">{showArchived ? 'No archived conversations.' : 'No conversations yet. Connect iMessage or link WhatsApp in Settings.'}</p>
@@ -286,6 +291,12 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
             </span>
           </button>
         )}
+        {!showArchived && scheduledCount > 0 && !deferred && (
+          <button className="thread-row archived-row" onClick={onScheduled}>
+            <span className="archived-label">Scheduled</span>
+            <span className="muted-tag">{scheduledCount}</span>
+          </button>
+        )}
         {threads.data && threads.data.length > 0 && !filtered.length && !deferred && (
           <p className="list-note">{filter === 'unread' ? "You're all caught up." : 'No conversations here.'}</p>
         )}
@@ -296,10 +307,10 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
             active={t.tid === activeTid}
             lastPinned={!!t.pinned_at && !filtered[i + 1]?.pinned_at}
             onOpen={() => onOpen(t.tid)}
-            onMenu={(x, y) => setMenu({ tid: t.tid, x, y, archived: showArchived, pinned: !!t.pinned_at })}
+            onMenu={(x, y) => setMenu({ t, at: { x, y } })}
             onPrefetch={() => prefetch(t.tid)}
           >
-            <RowPreview t={t} typing={!!typing[t.tid]?.length} draft={t.tid !== activeTid ? drafts[t.tid] : undefined} />
+            <RowPreview t={t} typing={!!typing[t.tid]?.length} draft={t.tid !== activeTid ? drafts[t.tid] : undefined} unsent={outgoing[t.tid]} />
           </ThreadRowButton>
         ))}
         {deferred.length >= 2 && (
@@ -331,18 +342,45 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings }: {
         {aiEnabled && deferred.length >= 3 && <AiSearch query={deferred} onOpen={onOpen} />}
       </nav>
       {menu && (
-        <div className="mute-menu glass ctx-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-          {!menu.archived && <button role="menuitem" onClick={() => setPinned(menu.tid, !menu.pinned)}>{menu.pinned ? 'Unpin' : 'Pin'}</button>}
-          <button role="menuitem" onClick={() => setArchived(menu.tid, !menu.archived)}>{menu.archived ? 'Unarchive' : 'Archive'}</button>
-        </div>
-      )}
-      {toast && (
-        <div className="toast glass" role="status">
-          <span>{toast.archived ? 'Chat archived' : 'Chat unarchived'}</span>
-          <button className="pill-btn" onClick={() => setArchived(toast.tid, !toast.archived)}>Undo</button>
-        </div>
+        <Menu at={menu.at} label={menu.t.title} onClose={() => setMenu(null)}>
+          <div className="msg-menu-items">
+            {menu.muting ? (
+              <>
+                {([['For 8 hours', 8], ['For 1 week', 24 * 7], ['Always', null]] as const).map(([label, hours]) => (
+                  <button key={label} role="menuitem" onClick={() => { setMenu(null); actions.mute(menu.t.tid, true, hours); }}>{label}</button>
+                ))}
+                <p className="note">{menu.t.networks.includes('whatsapp') ? 'Also mutes it in WhatsApp on your phone.' : 'Mutes it here. iPhone mute settings stay as they are.'}</p>
+              </>
+            ) : (
+              <>
+                {menu.t.unread > 0
+                  ? <button role="menuitem" onClick={() => { setMenu(null); actions.read(menu.t.tid); }}>Mark as read</button>
+                  : <button role="menuitem" onClick={() => { setMenu(null); actions.unread(menu.t.tid); }}>Mark as unread</button>}
+                {!menu.t.archived && <button role="menuitem" onClick={() => { setMenu(null); actions.pin(menu.t.tid, !menu.t.pinned_at); }}>{menu.t.pinned_at ? 'Unpin' : 'Pin'}</button>}
+                {menu.t.muted
+                  ? <button role="menuitem" onClick={() => { setMenu(null); actions.mute(menu.t.tid, false); }}>Unmute</button>
+                  : <button role="menuitem" onClick={() => setMenu({ ...menu, muting: true })}>Mute…</button>}
+                <button role="menuitem" onClick={() => { setMenu(null); actions.archive(menu.t.tid, !menu.t.archived); }}>{menu.t.archived ? 'Unarchive' : 'Archive'}</button>
+              </>
+            )}
+          </div>
+        </Menu>
       )}
     </aside>
+  );
+}
+
+/** Grey rows in the shape of the list while it loads for the first time. */
+function ListSkeleton() {
+  return (
+    <div role="status" aria-label="Loading conversations">
+      {[62, 48, 70, 40, 56, 66, 44].map((w, i) => (
+        <div key={i} className="thread-row skeleton" aria-hidden="true">
+          <span className="avatar" />
+          <span className="thread-main"><i style={{ width: `${w}%` }} /><i style={{ width: `${w + 22}%` }} /></span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -356,7 +394,7 @@ function PinGlyph() {
   );
 }
 
-/** One conversation in the list. Right-click, or press and hold on a touch screen, opens its menu (Pin, Archive). */
+/** One conversation in the list. Right-click, or press and hold on a touch screen, opens its menu (read state, Pin, Mute, Archive). */
 function ThreadRowButton({ t, active, lastPinned, onOpen, onMenu, onPrefetch, children }: {
   t: ThreadSummary; active: boolean; lastPinned: boolean; onOpen: () => void; onMenu: (x: number, y: number) => void;
   onPrefetch: () => void; children: React.ReactNode;
