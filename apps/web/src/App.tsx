@@ -4,6 +4,7 @@ import { api } from './api.ts';
 import { useLive } from './live.ts';
 import { clearLocalData } from './localCache.ts';
 import { Login } from './components/Login.tsx';
+import { Icon } from './components/Icon.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { ThreadView } from './components/ThreadView.tsx';
 import { Settings } from './components/Settings.tsx';
@@ -95,7 +96,7 @@ export function App() {
   return (
     <div className={`shell ${tid || compose ? 'has-thread' : ''}`}>
       <Sidebar activeTid={tid} composing={compose} onOpen={open} onNew={() => (location.hash = '#/new')} onSettings={() => setSettingsOpen(true)} onScheduled={() => setScheduledOpen(true)} />
-      <main className="pane glass-thin">
+      <main className="pane">
         <ErrorBoundary resetKey={compose ? 'new' : tid ?? ''}>
         {compose ? (
           <NewMessage onOpen={(next) => open(next)} onCancel={() => history.length > 1 ? history.back() : open(null)} />
@@ -110,6 +111,7 @@ export function App() {
         ) : (
           <div className="pane-empty">
             <div className="empty-state">
+              <span className="empty-icon"><Icon name="chat" size={34} /></span>
               <h2>No conversation open</h2>
               <p>Choose one from the list, or start a new one.</p>
               <button className="pill-btn primary" onClick={() => (location.hash = '#/new')}>New message</button>

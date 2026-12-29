@@ -41,7 +41,7 @@ function apply(p: Prefs) {
   // The browser's own bars follow the chosen theme, not only the system's.
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     const own = meta.media.includes('dark') ? 'dark' : 'light';
-    meta.content = (p.theme === 'system' ? own : p.theme) === 'dark' ? '#0d1019' : '#e9edf3';
+    meta.content = (p.theme === 'system' ? own : p.theme) === 'dark' ? '#252527' : '#f5f5f8';
   }
 }
 
