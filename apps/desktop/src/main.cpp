@@ -420,6 +420,12 @@ int main(int argc, char *argv[]) {
     QGuiApplication::setDesktopFileName("message-hub");
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QImageReader::setAllocationLimit(256);
+    // Mouse wheel: lists move 24 px per line the system scrolls, 72 px a notch at the usual 3, and Qt's default
+    // deceleration cuts even that to about 40. Twice the lines and a softer stop glide 144 px a notch.
+    if (const int lines = QGuiApplication::styleHints()->wheelScrollLines(); lines > 0)
+        QGuiApplication::styleHints()->setWheelScrollLines(lines * 2);
+    if (!qEnvironmentVariableIsSet("QT_QUICK_FLICKABLE_WHEEL_DECELERATION"))
+        qputenv("QT_QUICK_FLICKABLE_WHEEL_DECELERATION", "10000");
 
     const QStringList args = app.arguments().mid(1);
     QString command = "show";
