@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { api, SERVICE_LABEL, type MessagePage, type ThreadSummary } from '../api.ts';
 import { listTime, serviceClass } from '../format.ts';
 import { Avatar } from './Avatar.tsx';
+import { Icon } from './Icon.tsx';
 import { Highlight } from './Highlight.tsx';
 import { AiSearch } from './AiSearch.tsx';
 import { useAiEnabled } from '../aiStatus.ts';
@@ -28,12 +29,15 @@ function mutedLabel(until: string | null) {
   return `Muted until ${new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`;
 }
 
+/** "Leo" for "Leo Park"; a phone number stays whole. */
+const shortName = (name: string) => (/^\p{L}/u.test(name) ? name.split(' ')[0] : name);
+
 function preview(t: ThreadSummary) {
   if (t.last_unsent) return 'Message unsent';
   const body = t.last_body ?? (t.last_has_attachment ? 'Attachment' : '');
   if (t.last_kind === 'system') return `${t.last_sender_name ?? 'Someone'} ${body}`;
   if (t.last_from_me) return `You: ${body}`;
-  if (t.is_group && t.last_sender_name) return `${t.last_sender_name}: ${body}`;
+  if (t.is_group && t.last_sender_name) return `${shortName(t.last_sender_name)}: ${body}`;
   return body;
 }
 
@@ -191,24 +195,26 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings, onSch
   }
 
   return (
-    <aside className="sidebar glass">
+    <aside className="sidebar">
       <header className="sidebar-head">
         {showArchived ? (
-          <button className="pill-btn" onClick={() => setShowArchived(false)} aria-label="Back to all conversations">Back</button>
+          <button className="icon-btn" onClick={() => setShowArchived(false)} aria-label="Back to all conversations" title="Back"><Icon name="back" /></button>
         ) : null}
         <h1>{showArchived ? 'Archived' : 'Messages'}</h1>
         <div className="sidebar-actions">
-          <button className="pill-btn" onClick={onSettings}>Settings</button>
-          <button className="pill-btn primary" onClick={onNew} aria-pressed={composing} title="New message (Ctrl+Alt+N)">New</button>
+          <button className="icon-btn" onClick={onNew} aria-pressed={composing} aria-label="New message" title="New message (Ctrl+Alt+N)"><Icon name="plus" size={20} /></button>
+          <button className="icon-btn" onClick={onSettings} aria-label="Settings" title="Settings"><Icon name="gear" size={19} /></button>
         </div>
       </header>
       <div className="sidebar-tools">
         <div className="search-wrap">
+        <Icon name="search" size={15} />
         <input
           ref={searchRef}
           className="search-field"
           type="search"
-          placeholder="Search people and messages (Ctrl+K)"
+          placeholder="Search people and messages"
+          title="Search (Ctrl+K)"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); setDismissed(false); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
@@ -284,15 +290,14 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings, onSch
         )}
         {!showArchived && archivedCount > 0 && !deferred && (
           <button className="thread-row archived-row" onClick={() => setShowArchived(true)}>
+            <Icon name="archive" size={19} />
             <span className="archived-label">Archived</span>
-            <span className="thread-badges">
-              {archivedUnread > 0 && <span className="muted-tag">{archivedUnread} unread</span>}
-              <span className="muted-tag">{archivedCount}</span>
-            </span>
+            <span className="muted-tag">{archivedUnread > 0 ? `${archivedUnread} unread` : archivedCount}</span>
           </button>
         )}
         {!showArchived && scheduledCount > 0 && !deferred && (
           <button className="thread-row archived-row" onClick={onScheduled}>
+            <Icon name="clock" size={19} />
             <span className="archived-label">Scheduled</span>
             <span className="muted-tag">{scheduledCount}</span>
           </button>
@@ -347,20 +352,20 @@ export function Sidebar({ activeTid, composing, onOpen, onNew, onSettings, onSch
             {menu.muting ? (
               <>
                 {([['For 8 hours', 8], ['For 1 week', 24 * 7], ['Always', null]] as const).map(([label, hours]) => (
-                  <button key={label} role="menuitem" onClick={() => { setMenu(null); actions.mute(menu.t.tid, true, hours); }}>{label}</button>
+                  <button key={label} role="menuitem" onClick={() => { setMenu(null); actions.mute(menu.t.tid, true, hours); }}><Icon name={hours ? 'clock' : 'muted'} size={16} />{label}</button>
                 ))}
                 <p className="note">{menu.t.networks.includes('whatsapp') ? 'Also mutes it in WhatsApp on your phone.' : 'Mutes it here. iPhone mute settings stay as they are.'}</p>
               </>
             ) : (
               <>
                 {menu.t.unread > 0
-                  ? <button role="menuitem" onClick={() => { setMenu(null); actions.read(menu.t.tid); }}>Mark as read</button>
-                  : <button role="menuitem" onClick={() => { setMenu(null); actions.unread(menu.t.tid); }}>Mark as unread</button>}
-                {!menu.t.archived && <button role="menuitem" onClick={() => { setMenu(null); actions.pin(menu.t.tid, !menu.t.pinned_at); }}>{menu.t.pinned_at ? 'Unpin' : 'Pin'}</button>}
+                  ? <button role="menuitem" onClick={() => { setMenu(null); actions.read(menu.t.tid); }}><Icon name="check" size={16} />Mark as read</button>
+                  : <button role="menuitem" onClick={() => { setMenu(null); actions.unread(menu.t.tid); }}><Icon name="unread" size={16} filled />Mark as unread</button>}
+                {!menu.t.archived && <button role="menuitem" onClick={() => { setMenu(null); actions.pin(menu.t.tid, !menu.t.pinned_at); }}><Icon name="pin" size={16} />{menu.t.pinned_at ? 'Unpin' : 'Pin'}</button>}
                 {menu.t.muted
-                  ? <button role="menuitem" onClick={() => { setMenu(null); actions.mute(menu.t.tid, false); }}>Unmute</button>
-                  : <button role="menuitem" onClick={() => setMenu({ ...menu, muting: true })}>Mute…</button>}
-                <button role="menuitem" onClick={() => { setMenu(null); actions.archive(menu.t.tid, !menu.t.archived); }}>{menu.t.archived ? 'Unarchive' : 'Archive'}</button>
+                  ? <button role="menuitem" onClick={() => { setMenu(null); actions.mute(menu.t.tid, false); }}><Icon name="bell" size={16} />Unmute</button>
+                  : <button role="menuitem" onClick={() => setMenu({ ...menu, muting: true })}><Icon name="muted" size={16} />Mute…</button>}
+                <button role="menuitem" onClick={() => { setMenu(null); actions.archive(menu.t.tid, !menu.t.archived); }}><Icon name="archive" size={16} />{menu.t.archived ? 'Unarchive' : 'Archive'}</button>
               </>
             )}
           </div>
@@ -414,17 +419,15 @@ function ThreadRowButton({ t, active, lastPinned, onOpen, onMenu, onPrefetch, ch
         <span className="thread-top">
           <span className="thread-title">{t.title}</span>
           {t.pinned_at && <PinGlyph />}
+          {t.muted && <span className="row-glyph" role="img" aria-label={mutedLabel(t.muted_until)} title={mutedLabel(t.muted_until)}><Icon name="muted" size={13} /></span>}
+          {t.last_service && (
+            <span className={`svc-dot ${serviceClass(t.last_service)}`} role="img" aria-label={`Last message via ${SERVICE_LABEL[t.last_service]}`} title={`Last message via ${SERVICE_LABEL[t.last_service]}`} />
+          )}
           <time className="thread-time">{listTime(t.last_at)}</time>
         </span>
         <span className="thread-bottom">
           {children}
-          <span className="thread-badges">
-            {t.muted && <span className="muted-tag" title={mutedLabel(t.muted_until)}>Muted</span>}
-            {t.last_service && (
-              <span className={`svc-dot ${serviceClass(t.last_service)}`} title={`Last message via ${SERVICE_LABEL[t.last_service]}`} />
-            )}
-            {t.unread > 0 && <span className="unread-count">{t.unread}</span>}
-          </span>
+          {t.unread > 0 && <span className={`unread-count ${t.unread === 1 ? 'one' : ''}`} aria-label={`${t.unread} unread`}>{t.unread > 99 ? '99+' : t.unread}</span>}
         </span>
       </span>
     </button>
