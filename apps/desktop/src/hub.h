@@ -444,6 +444,7 @@ private:
     QTimer m_messagesTimer;  // coalesces open-thread refreshes
     QTimer m_searchTimer;
     QTimer m_detailTimer;    // coalesces open-thread detail refreshes (pins)
+    QString m_threadView;  // the search and filters the thread list was last built for
     qint64 m_revealId = 0;
     qint64 m_anchorId = 0;            // while detached: the message the window was opened at, or the last one reacted to
     QList<QVariantMap> m_latest;      // while detached: the newest page, for going back at once

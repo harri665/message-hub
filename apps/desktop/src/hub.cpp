@@ -618,6 +618,11 @@ void Hub::applyThreads(const QList<QVariantMap> &rows, bool save) {
 }
 
 void Hub::rebuildThreadModel() {
+    // The same list changes row by row (a chat moves to the top); a search or another filter is a new list.
+    const QString view = m_filter.trimmed() + '\n' + m_inboxFilter + (m_showArchived ? "\na" : "");
+    const bool other = view != m_threadView;
+    m_threadView = view;
+    auto show = [this, other](const QList<QVariantMap> &rows) { other ? m_threadModel.resetRows(rows) : m_threadModel.setRows(rows); };
     emit inboxChanged();
     {  // The search box suggests these names after "from:" and "in:".
         QList<SearchAssist::Person> people;
@@ -638,7 +643,7 @@ void Hub::rebuildThreadModel() {
         if (source.at(i).value("pinned").toBool() && (i + 1 == source.size() || !source.at(i + 1).value("pinned").toBool()))
             source[i]["lastPinned"] = i + 1 < source.size();
     if (m_filter.trimmed().isEmpty()) {
-        m_threadModel.setRows(source);
+        show(source);
         return;
     }
     // "from: mom pizza" narrows the people list by "pizza" only, and by nothing but the words when there are none.
@@ -648,7 +653,7 @@ void Hub::rebuildThreadModel() {
     if (!hadFilters || !f.isEmpty())
         for (const auto &t : std::as_const(source))
             if (t.value("title").toString().contains(f, Qt::CaseInsensitive)) rows << t;
-    m_threadModel.setRows(rows);
+    show(rows);
 }
 
 QString Hub::shortTime(const QVariant &iso) { return listTime(parseTime(iso)); }

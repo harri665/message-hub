@@ -24,6 +24,8 @@ public:
     int count() const { return int(m_rows.size()); }
     const QList<QVariantMap> &rows() const { return m_rows; }
     void setRows(const QList<QVariantMap> &rows);
+    // A different list altogether (a search, another filter): swapped in one go, with no row-by-row changes to animate.
+    void resetRows(const QList<QVariantMap> &rows);
     Q_INVOKABLE QVariantMap get(int row) const;
 
 signals:

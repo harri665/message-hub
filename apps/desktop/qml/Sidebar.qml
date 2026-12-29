@@ -19,6 +19,14 @@ Rectangle {
     // The search result that is open in the chat (-1 for none), and going to another one.
     property int resultAt: -1
     property bool wantNext: false
+    property bool wasSearching: false
+    property int placeRow: 0      // the first chat in view when the search began
+    property string placeTid
+    function backToPlace() {
+        list.positionViewAtBeginning();
+        if (Hub.currentTid === placeTid) { if (placeRow > 0) list.positionViewAtIndex(placeRow, ListView.Beginning); return; }
+        for (let k = 0; k < list.count; ++k) if (Hub.threads.get(k).tid === Hub.currentTid) { list.positionViewAtIndex(k, ListView.Contain); break; }
+    }
     function openResult(i, keepFocus) {
         const n = Hub.results.count;
         if (i < 0) return;
@@ -40,7 +48,15 @@ Rectangle {
     function endSearch() { search.text = ""; }
     Connections {
         target: Hub
-        function onFilterChanged() { side.resultAt = -1; side.wantNext = false; }
+        function onFilterChanged() {
+            side.resultAt = -1;
+            side.wantNext = false;
+            // A search starts at its top; closing it goes back to where the list was, or to the chat it opened.
+            const on = Hub.filter.trim().length > 0;
+            if (on && !side.wasSearching) { side.placeRow = Math.max(0, list.indexAt(list.width / 2, list.contentY + 4)); side.placeTid = Hub.currentTid; }
+            side.wasSearching = on;
+            Qt.callLater(on ? list.positionViewAtBeginning : side.backToPlace);
+        }
         function onSearchChanged() { if (side.wantNext && !Hub.searchBusy) { side.wantNext = false; if (side.resultAt + 1 < Hub.results.count) side.openResult(side.resultAt + 1, false); } }
     }
     function focusSearch() { search.focusField(); }
@@ -302,8 +318,8 @@ Rectangle {
             }
         }
         // Thread rows animate into their new place when a message moves a chat to the top.
-        move: Transition { NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
-        displaced: Transition { NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
+        move: Transition { enabled: !side.searching; NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
+        displaced: Transition { enabled: !side.searching; NumberAnimation { properties: "y"; duration: 180; easing.type: Easing.OutCubic } }
 
         Text {
             anchors.centerIn: parent
