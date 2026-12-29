@@ -382,7 +382,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
           <span>
             Replying to {replyTo.from_me ? 'yourself' : replyTo.sender_name ?? 'message'}: <em>{replyTo.body?.slice(0, 80) ?? 'Attachment'}</em>
           </span>
-          <button type="button" className="link-btn" onClick={onClearReply}>Cancel</button>
+          <button type="button" className="icon-btn" onClick={onClearReply} aria-label="Cancel reply" title="Cancel (Esc)"><Icon name="close" size={14} /></button>
         </div>
       )}
       {staged.length > 0 && (
@@ -419,31 +419,32 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
           </button>
         </div>
       ) : (
+        <>
+        {thread.conversations.length > 1 && (
+          <div className="send-with" role="radiogroup" aria-label="Send with">
+            {thread.conversations.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={c.id === conv.id}
+                className={serviceClass(c.lastService)}
+                onClick={() => {
+                  stopTyping();
+                  setConvId(c.id);
+                }}
+              >
+                {SERVICE_LABEL[c.lastService]}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="composer-row">
-          {thread.conversations.length > 1 && (
-            <div className="segmented" role="radiogroup" aria-label="Send with">
-              {thread.conversations.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={c.id === conv.id}
-                  className={serviceClass(c.lastService)}
-                  onClick={() => {
-                    stopTyping();
-                    setConvId(c.id);
-                  }}
-                >
-                  {SERVICE_LABEL[c.lastService]}
-                </button>
-              ))}
-            </div>
-          )}
-          <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} aria-label="Attach files" title="Attach files"><Icon name="plus" /></button>
+          <button type="button" className="icon-btn round" onClick={() => fileRef.current?.click()} aria-label="Attach files" title="Attach files"><Icon name="plus" /></button>
           {aiEnabled && !text.trim() && (
             <button
               type="button"
-              className={`icon-btn ${suggesting ? 'busy' : ''}`}
+              className={`icon-btn round ${suggesting ? 'busy' : ''}`}
               onClick={suggest}
               disabled={suggesting}
               aria-label={suggesting ? 'Thinking of replies' : 'Suggest replies'}
@@ -462,6 +463,7 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
               e.target.value = '';
             }}
           />
+          <div className="composer-field">
           <textarea
             ref={areaRef}
             rows={1}
@@ -488,7 +490,9 @@ export const Composer = forwardRef<HTMLFormElement, Props>(function Composer({ t
               <button className="icon-btn btn-send" onContextMenu={(e) => { if (canSchedule) { e.preventDefault(); openSchedule(); } }} aria-label="Send" title="Send (right-click to schedule)"><Icon name="up" /></button>
             </>
           )}
+          </div>
         </div>
+        </>
       )}
       {scheduling && (
         <ScheduleDialog title="Schedule message" submitLabel="Schedule" text={text.trim()} onSubmit={schedule} onClose={() => { setScheduling(false); areaRef.current?.focus(); }} />

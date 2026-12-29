@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, type Scheduled } from '../api.ts';
 import { serviceClass, sendsLabel } from '../format.ts';
+import { Icon } from './Icon.tsx';
 import { ScheduleDialog } from './ScheduleDialog.tsx';
 
 export function ClockGlyph({ className }: { className?: string }) {
@@ -71,7 +72,7 @@ function ScheduledBubble({ s }: { s: Scheduled }) {
         {!sending && (
           <div className="sched-menu-wrap" ref={wrap}>
             <button className="msg-action sched-more" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-haspopup="menu" aria-label="Scheduled message options" disabled={busy}>
-              More
+              <Icon name="more" size={16} />
             </button>
             {menu && (
               <div className="sched-menu glass" role="menu">

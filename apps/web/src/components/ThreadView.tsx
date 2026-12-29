@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, SERVICE_LABEL, type Message, type MessagePage } from '../api.ts';
-import { dayLabel, listTime, sameDay, serviceClass } from '../format.ts';
+import { listTime, sameDay, separatorLabel, serviceClass } from '../format.ts';
 import { useConnected } from '../live.ts';
 import { Avatar } from './Avatar.tsx';
 import { Highlight } from './Highlight.tsx';
@@ -11,7 +11,7 @@ import { ClockGlyph, ScheduledBubbles } from './ScheduledBubbles.tsx';
 import { HeaderTime } from './TheirTime.tsx';
 import { useTyping } from '../stores.ts';
 import { discardSend, retrySend, sendMessage, useOutgoing, type NewSend, type Pending } from '../outgoing.ts';
-import { cachedThread, patchThread, useThreadActions } from '../threadActions.ts';
+import { cachedThread, patchThread } from '../threadActions.ts';
 import { Details } from './Details.tsx';
 import { Icon } from './Icon.tsx';
 import { mediaOf, MediaViewer } from './MediaViewer.tsx';
@@ -46,7 +46,6 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
   const [flash, setFlash] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const pending = useOutgoing()[tid] ?? NONE;
-  const actions = useThreadActions();
   const [viewing, setViewing] = useState<number | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [farFromBottom, setFarFromBottom] = useState(false);
@@ -61,7 +60,7 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
     const el = composerRef.current;
     const root = rootRef.current;
     if (!el || !root) return;
-    const ro = new ResizeObserver(() => root.style.setProperty('--composer-space', `${el.offsetHeight + 24}px`));
+    const ro = new ResizeObserver(() => root.style.setProperty('--composer-space', `${el.offsetHeight + 14}px`));
     ro.observe(el);
     return () => ro.disconnect();
   }, [thread.data]);
@@ -205,26 +204,28 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
           {list.map((m, i) => {
             const prev = list[i - 1];
             const next = list[i + 1];
-            const newDay = !prev || !sameDay(prev.sent_at, m.sent_at);
-            const serviceChanged = !!prev && !newDay && prev.service !== m.service;
+            // The time shows once per stretch of conversation: on a new day, after an hour, or when the service changes.
+            const parted = (a?: Message, b?: Message) =>
+              !a || !b || !sameDay(a.sent_at, b.sent_at) || a.service !== b.service || new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime() > 3600_000;
             const grouped = (a?: Message, b?: Message) =>
-              !!a && !!b && a.from_me === b.from_me && a.sender_person_id === b.sender_person_id && a.kind === 'text' && b.kind === 'text' &&
-              a.service === b.service && Math.abs(new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime()) < 5 * 60_000;
+              !!a && !!b && !parted(a, b) && newFrom?.id !== b.id && a.from_me === b.from_me && a.sender_person_id === b.sender_person_id &&
+              a.kind === 'text' && b.kind === 'text';
             return (
               <Fragment key={m.id}>
-                {newDay && <div className="day-sep"><span>{dayLabel(m.sent_at)}</span></div>}
                 {newFrom?.id === m.id && <div className="new-sep"><span>{newFrom.count === 1 ? 'New message' : `${newFrom.count} new messages`}</span></div>}
-                {(serviceChanged || (newDay && services.length > 1)) && (
-                  <div className={`seam ${serviceClass(m.service)}`}>
-                    <span>{SERVICE_LABEL[m.service]}</span>
+                {parted(prev, m) && (
+                  <div className="day-sep">
+                    {separatorLabel(m.sent_at)}
+                    {services.length > 1 && prev?.service !== m.service && <span className={`svc-text ${serviceClass(m.service)}`}>{SERVICE_LABEL[m.service]}</span>}
                   </div>
                 )}
                 <MessageBubble
                   m={m}
                   highlighted={m.id === flash}
                   isGroup={!!t?.isGroup}
-                  firstInRun={newDay || newFrom?.id === m.id || serviceChanged || !grouped(prev, m)}
-                  lastInRun={!grouped(m, next) || (!!next && !sameDay(m.sent_at, next.sent_at))}
+                  senderPhoto={t?.isGroup && m.sender_person_id ? cachedThread(qc, `p${m.sender_person_id}`)?.avatar : null}
+                  firstInRun={!grouped(prev, m)}
+                  lastInRun={!grouped(m, next)}
                   showStatus={m.id === lastFromMeId && !pending.length}
                   onReply={() => setReplyTo(m)}
                   onOpenImage={setViewing}
@@ -279,7 +280,10 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
       </div>
 
       <header className="thread-head glass">
-        <button className="icon-btn back" onClick={onBack} aria-label="Back to conversations"><Icon name="back" /></button>
+        <div className="head-side">
+          <button className="icon-btn back" onClick={onBack} aria-label="Back to conversations"><Icon name="back" size={20} /></button>
+        </div>
+        <div className="head-who">
         <Avatar tid={tid} title={t?.title ?? ''} isGroup={!!t?.isGroup} version={t?.avatar} size="small" />
         <div className="thread-head-main">
           <h2><button className="head-title" onClick={() => setDetailsOpen(true)} title="Conversation details">{t?.title ?? ''}</button></h2>
@@ -287,11 +291,11 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
           <p className={`thread-head-sub ${online ? '' : 'wide-only'}`}>
             {services.map((s, i) => (
               <Fragment key={s}>
-                {i > 0 && ', '}
-                <span className={`svc-text ${serviceClass(s)}`}>{SERVICE_LABEL[s]}</span>
+                {i > 0 && ' · '}
+                {SERVICE_LABEL[s]}
               </Fragment>
             ))}
-            {t?.isGroup && t.members.length > 0 && <span> with {t.members.length} people</span>}
+            {t?.isGroup && t.members.length > 0 && <span> · {t.members.length} people</span>}
             <HeaderTime timeZone={t?.timeZone} />
             {!!scheduled.data?.length && (
               <button className="sched-count" onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} title="Jump to the scheduled messages">
@@ -300,30 +304,27 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
             )}
           </p>
         </div>
-        {t && (
-          <span className="head-wide">
-            <button className="pill-btn" onClick={() => actions.archive(tid, !t.archived)}>{t.archived ? 'Unarchive' : 'Archive'}</button>
-            <MuteControl tid={tid} muted={t.muted} hasWhatsApp={t.conversations.some((c) => c.network === 'whatsapp')} />
-          </span>
-        )}
+        </div>
+        <div className="head-side end">
         <button className="icon-btn" onClick={() => setFindOpen((o) => !o)} aria-expanded={findOpen} aria-label={findOpen ? 'Close search' : 'Search this conversation'} title="Search this conversation (Ctrl+Shift+F)">
           <Icon name={findOpen ? 'close' : 'search'} />
         </button>
         <button className="icon-btn" onClick={() => setDetailsOpen((o) => !o)} aria-expanded={detailsOpen} aria-label="Conversation details" title="Details, photos, links and files"><Icon name="info" /></button>
+        </div>
       </header>
 
       {findOpen && <FindInThread tid={tid} onPick={(id) => onFocus(id)} onClose={() => setFindOpen(false)} />}
 
       {(farFromBottom || !!focus) && (
         <button
-          className="jump glass"
+          className={`jump glass ${missed ? 'strong' : ''}`}
           onClick={() => (focus ? onFocus(null) : scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))}
         >
           <Icon name="down" size={14} /> {missed ? `${missed} new message${missed === 1 ? '' : 's'}` : 'Jump to latest'}
         </button>
       )}
       {newAbove && newFrom && (
-        <button className="jump top glass" onClick={() => scrollRef.current?.querySelector('.new-sep')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+        <button className="jump top strong" onClick={() => scrollRef.current?.querySelector('.new-sep')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
           <Icon name="up" size={14} /> {newFrom.count} unread
         </button>
       )}
@@ -401,44 +402,6 @@ function MessagesSkeleton() {
       {[180, 260, 140, 220, 300, 160].map((w, i) => (
         <div key={i} className={`msg first last skeleton ${i % 3 === 1 ? 'out' : 'in'}`} aria-hidden="true"><i style={{ width: w }} /></div>
       ))}
-    </div>
-  );
-}
-
-/** Mute or unmute this conversation. WhatsApp chats change on the WhatsApp account too, so the phone matches. */
-function MuteControl({ tid, muted, hasWhatsApp }: { tid: string; muted: boolean; hasWhatsApp: boolean }) {
-  const actions = useThreadActions();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-  const apply = async (next: boolean, hours: number | null = null) => {
-    setBusy(true);
-    if (await actions.mute(tid, next, hours)) setOpen(false);
-    setBusy(false);
-  };
-  if (muted) return <button className="pill-btn" disabled={busy} onClick={() => apply(false)}>{busy ? 'Unmuting' : 'Unmute'}</button>;
-  return (
-    <div className="mute" ref={ref}>
-      <button className="pill-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Mute</button>
-      {open && (
-        <div className="mute-menu glass" role="menu">
-          <button role="menuitem" disabled={busy} onClick={() => apply(true, 8)}>For 8 hours</button>
-          <button role="menuitem" disabled={busy} onClick={() => apply(true, 24 * 7)}>For 1 week</button>
-          <button role="menuitem" disabled={busy} onClick={() => apply(true)}>Always</button>
-          <p className="note">{hasWhatsApp ? 'Also mutes it in WhatsApp on your phone.' : 'Mutes it here. iPhone mute settings stay as they are.'}</p>
-        </div>
-      )}
     </div>
   );
 }

@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from 'react-dom';
 
 /** A menu opened at a point and kept inside the window. Arrow keys move, Escape or a click elsewhere closes it. */
-export function Menu({ at, label, onClose, children }: { at: { x: number; y: number }; label: string; onClose: () => void; children: ReactNode }) {
+export function Menu({ at, label, onClose, bar, children }: {
+  at: { x: number; y: number }; label: string; onClose: () => void;
+  /** Floats above the menu: a message's reactions. */
+  bar?: ReactNode;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
   useLayoutEffect(() => {
@@ -54,8 +59,9 @@ export function Menu({ at, label, onClose, children }: { at: { x: number; y: num
     items[(i + step + items.length) % items.length]?.focus();
   };
   return createPortal(
-    <div ref={ref} className="msg-menu glass" role="menu" aria-label={label} style={{ left: pos.x, top: pos.y }} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
-      {children}
+    <div ref={ref} className="menu-pop" role="menu" aria-label={label} style={{ left: pos.x, top: pos.y }} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+      {bar && <div className="menu-bar glass">{bar}</div>}
+      <div className="msg-menu glass">{children}</div>
     </div>,
     document.body,
   );

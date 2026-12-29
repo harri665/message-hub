@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Icon } from './Icon.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type ComposeService, type ContactMatch } from '../api.ts';
 import { initials, serviceClass } from '../format.ts';
@@ -166,14 +167,15 @@ export function NewMessage({ onOpen, onCancel }: { onOpen: (tid: string) => void
   return (
     <section className={`compose ${svcClass}`} aria-label="New message">
       <header className="thread-head glass">
+        <div className="head-side" />
         <div className="thread-head-main">
           <h2>New message</h2>
         </div>
-        <button className="pill-btn" onClick={onCancel}>Cancel</button>
+        <div className="head-side end"><button className="pill-btn" onClick={onCancel}>Cancel</button></div>
       </header>
 
       <div className="compose-body">
-        <div className="compose-card glass">
+        <div className="compose-card">
           <div className="to-row">
             <label htmlFor="compose-to">To</label>
             <div className="to-chips">
@@ -181,7 +183,7 @@ export function NewMessage({ onOpen, onCancel }: { onOpen: (tid: string) => void
                 <span key={r.address} className="chip">
                   {r.name ?? r.address}
                   <button type="button" onClick={() => setTo((cur) => cur.filter((x) => x !== r))} aria-label={`Remove ${r.name ?? r.address}`}>
-                    Remove
+                    <Icon name="close" size={11} />
                   </button>
                 </span>
               ))}
@@ -277,6 +279,7 @@ export function NewMessage({ onOpen, onCancel }: { onOpen: (tid: string) => void
         }}
       >
         <div className="composer-row">
+          <div className="composer-field">
           <textarea
             ref={msgRef}
             rows={1}
@@ -291,7 +294,8 @@ export function NewMessage({ onOpen, onCancel }: { onOpen: (tid: string) => void
             }}
             aria-label="First message"
           />
-          <button className="pill-btn btn-send" disabled={sending || !text.trim()}>{sending ? 'Sending' : 'Send'}</button>
+          <button className={`icon-btn btn-send ${sending ? 'busy' : ''}`} disabled={sending || !text.trim()} aria-label={sending ? 'Sending' : 'Send'} title="Send"><Icon name="up" /></button>
+          </div>
         </div>
       </form>
     </section>

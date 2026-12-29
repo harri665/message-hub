@@ -3,6 +3,8 @@ import type { Service } from './api.ts';
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const sepDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const sepDateYear = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 function startOfDay(d: Date) {
@@ -19,12 +21,15 @@ export function listTime(iso: string) {
   return shortDate.format(d);
 }
 
-export function dayLabel(iso: string) {
+/** Between messages, like Messages: "Today 6:49 PM", "Tuesday 9:12 AM", "Mon, Nov 3 at 10:15 AM". */
+export function separatorLabel(iso: string) {
   const d = new Date(iso);
   const days = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return longDate.format(d);
+  const time = timeFmt.format(d);
+  if (days <= 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days < 7) return `${dayFmt.format(d)} ${time}`;
+  return `${(d.getFullYear() === new Date().getFullYear() ? sepDate : sepDateYear).format(d)} at ${time}`;
 }
 
 export const clock = (iso: string) => timeFmt.format(new Date(iso));
