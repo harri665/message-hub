@@ -444,18 +444,29 @@ export class WhatsApp {
     await q('update message set read_at = now() where conversation_id = $1 and not from_me and read_at is null', [conversationId]);
   }
 
-  async downloadAttachment(attachmentId: number): Promise<string> {
-    const a = await q1<{ source_id: string; filename: string | null; mime: string | null; chat: string }>(
-      `select a.source_id, a.filename, a.mime, c.source_id as chat from attachment a
-       join message m on m.id = a.message_id join conversation c on c.id = m.conversation_id where a.id = $1`,
+  /**
+   * Downloads an attachment. When WhatsApp's servers no longer have it (after a few weeks), the connector asks the
+   * phone to upload it again, which needs the message's sender.
+   */
+  async downloadAttachment(attachmentId: number, background = false): Promise<string> {
+    const a = await q1<{ source_id: string; filename: string | null; mime: string | null; chat: string; from_me: boolean; sender: string | null }>(
+      `select a.source_id, a.filename, a.mime, c.source_id as chat, m.from_me, sh.address as sender from attachment a
+       join message m on m.id = a.message_id join conversation c on c.id = m.conversation_id
+       left join handle sh on sh.id = m.sender_handle_id where a.id = $1`,
       [attachmentId],
     );
     if (!a) throw new Error('attachment not found');
-    const res = await fetch(`${config.whatsapp.url}/media?chat=${encodeURIComponent(a.chat)}&id=${encodeURIComponent(a.source_id)}`, {
+    const params = new URLSearchParams({
+      chat: a.chat, id: a.source_id, sender: a.sender ?? '', fromMe: String(a.from_me), background: String(background),
+    });
+    const res = await fetch(`${config.whatsapp.url}/media?${params}`, {
       headers: { 'x-internal-secret': config.whatsapp.secret },
       signal: AbortSignal.timeout(300_000),
     });
-    if (!res.ok) throw new Error(`media download failed: ${res.status}`);
+    if (!res.ok) {
+      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new MediaError(error || `media download failed: ${res.status}`, res.status);
+    }
     const buf = Buffer.from(await res.arrayBuffer());
     const mime = res.headers.get('content-type') ?? a.mime ?? 'application/octet-stream';
     const rel = path.posix.join('whatsapp', safe(a.chat), `${safe(a.source_id)}${path.extname(a.filename ?? '') || extFor(mime)}`);
@@ -465,6 +476,17 @@ export class WhatsApp {
     await q('update attachment set storage_path = $2, mime = coalesce(mime, $3), size = coalesce(size, $4) where id = $1', [attachmentId, rel, mime, buf.length]);
     return rel;
   }
+}
+
+/** A WhatsApp file that could not be downloaded, with why. */
+export class MediaError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+  /** Neither WhatsApp's servers nor the phone have it any more. */
+  get gone() { return this.status === 410; }
+  /** The phone is offline, or has been asked for enough files today: worth trying again later. */
+  get later() { return this.status === 504 || this.status === 429; }
 }
 
 /** The conversation a sent message belongs to. One-to-one chats list the other person, so they merge with that person's other chats. */

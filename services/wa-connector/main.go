@@ -54,6 +54,9 @@ type App struct {
 	// online is true while someone is using the web app. WhatsApp only delivers typing updates to devices
 	// that are marked online, and marking this device online also quiets the phone, like WhatsApp Web does.
 	online atomic.Bool
+
+	// phone asks the phone for files that WhatsApp's servers no longer have (mediaretry.go).
+	phone *phoneMedia
 }
 
 func env(key, def string) string {
@@ -114,6 +117,7 @@ func main() {
 		db:     db,
 		log:    log,
 		secret: os.Getenv("INTERNAL_SECRET"),
+		phone:  newPhoneMedia(),
 	}
 	app.cli.AddEventHandler(app.handleEvent)
 
@@ -218,6 +222,8 @@ func (a *App) handleEvent(raw any) {
 		a.handleHistory(ctx, evt)
 	case *events.Receipt:
 		a.handleReceipt(ctx, evt)
+	case *events.MediaRetry:
+		a.phone.deliver(evt)
 	case *events.PushName:
 		if evt.NewPushName != "" {
 			a.emit(ctx, map[string]any{"type": "contact", "address": a.address(ctx, evt.JID, evt.JIDAlt), "name": evt.NewPushName, "source": "push"})
@@ -921,26 +927,28 @@ func (a *App) handleMedia(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	var dl whatsmeow.DownloadableMessage
-	var mime string
-	switch {
-	case m.GetImageMessage() != nil:
-		dl, mime = m.GetImageMessage(), m.GetImageMessage().GetMimetype()
-	case m.GetVideoMessage() != nil:
-		dl, mime = m.GetVideoMessage(), m.GetVideoMessage().GetMimetype()
-	case m.GetAudioMessage() != nil:
-		dl, mime = m.GetAudioMessage(), m.GetAudioMessage().GetMimetype()
-	case m.GetDocumentMessage() != nil:
-		dl, mime = m.GetDocumentMessage(), m.GetDocumentMessage().GetMimetype()
-	case m.GetStickerMessage() != nil:
-		dl, mime = m.GetStickerMessage(), m.GetStickerMessage().GetMimetype()
-	default:
+	dl, mime := downloadable(&m)
+	if dl == nil {
 		writeErr(w, http.StatusNotFound, errors.New("message has no media"))
 		return
 	}
 	data, err := a.cli.Download(r.Context(), dl)
+	if linkExpired(err) {
+		query := r.URL.Query()
+		data, err = a.downloadFromPhone(r.Context(), &m, chat, id, query.Get("sender"), query.Get("fromMe") == "true", query.Get("background") == "true")
+	}
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, err)
+		// The hub tells these apart: gone for good, or worth trying again later.
+		status := http.StatusBadGateway
+		switch {
+		case errors.Is(err, errNotOnPhone):
+			status = http.StatusGone
+		case errors.Is(err, errPhoneNoAnswer):
+			status = http.StatusGatewayTimeout
+		case errors.Is(err, errDailyLimit):
+			status = http.StatusTooManyRequests
+		}
+		writeErr(w, status, err)
 		return
 	}
 	if mime == "" {

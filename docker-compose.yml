@@ -5,6 +5,8 @@ services:
     # postgres:17-alpine plus pgvector (services/db/Dockerfile), for search by meaning.
     build: ./services/db
     restart: unless-stopped
+    # Docker's default of 64 MB is too little for parallel queries over the whole history ("could not resize shared memory").
+    shm_size: 512mb
     environment:
       POSTGRES_DB: messagehub
       POSTGRES_USER: messagehub
