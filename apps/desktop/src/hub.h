@@ -296,6 +296,13 @@ public:
     // Emoji picked lately, newest first, kept with the session's cache.
     Q_INVOKABLE QStringList recentEmoji();
     Q_INVOKABLE void noteEmoji(const QString &emoji);
+    // The time zone of the person in a 1:1 chat (IANA name, "" clears it), kept in the hub for all their chats.
+    // timeZoneSaved() reports the outcome.
+    Q_INVOKABLE void setTimeZone(const QString &tid, const QString &zone);
+    // The zones to choose from, from the hub: timeZonesReady() with [{ id, name, offset, search }].
+    Q_INVOKABLE void loadTimeZones();
+    // What time it is in a zone: { time: "3:41 AM", day: "" | "tomorrow" | "yesterday" | a weekday, full }. Empty for no zone.
+    Q_INVOKABLE QVariantMap theirTime(const QString &zone) const;
     Q_INVOKABLE void copyWithNotice(const QString &text, const QString &notice) { copyText(text); emit this->notice(notice, false); }
 private:
     void queueSend(const QString &tid, std::function<void()> job);  // one send at a time per chat, in order
@@ -336,6 +343,8 @@ signals:
     void enterSendsChanged();
     void notice(const QString &text, bool canUndo);  // a short confirmation; canUndo: undoArchive() takes it back
     void sharedReady(const QString &tid, const QString &kind, int offset, const QVariantList &items, bool more, const QString &error);
+    void timeZoneSaved(const QString &tid, bool ok);
+    void timeZonesReady(const QVariantList &zones, const QString &error);
     void originalReady(qint64 id, const QUrl &url);
     void serverChanged();
     void signedInChanged();

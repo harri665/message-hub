@@ -30,7 +30,18 @@ Item {
         loading = true;
         Hub.loadShared(tid, kind, offset);
     }
-    onTidChanged: if (shown) { if (tid) load(true); else shown = false; }
+    property bool pickingZone: false
+    property bool savingZone: false
+    onShownChanged: pickingZone = false
+    function saveZone(zone) { savingZone = true; Hub.setTimeZone(tid, zone); }
+    Connections {
+        target: Hub
+        function onTimeZoneSaved(tid, ok) { p.savingZone = false; if (ok && tid === p.tid) p.pickingZone = false; }
+    }
+    Shortcut { sequence: "Escape"; enabled: p.shown && p.pickingZone; onActivated: p.pickingZone = false }
+    TheirClock { id: clock; zone: p.shown ? p.t.timeZone ?? "" : "" }
+
+    onTidChanged: { pickingZone = savingZone = false; if (shown) { if (tid) load(true); else shown = false; } }
     Connections {
         target: Hub
         enabled: p.shown
@@ -143,6 +154,43 @@ Item {
                             MouseArea { id: memberMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Hub.copyWithNotice(member.modelData.address, "Address copied") }
                         }
                     }
+                }
+                // Where they live, for the time in the header. One setting per person, whatever they write on.
+                Text {
+                    visible: zoneCard.visible
+                    text: "Time zone"
+                    color: Theme.text2
+                    font.family: Theme.boldFont
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 11
+                }
+                Item {
+                    id: zoneCard
+                    visible: p.tid.startsWith("p")
+                    width: parent.width
+                    height: Math.max(zoneText.height, zoneButtons.height)
+                    Column {
+                        id: zoneText
+                        x: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - zoneButtons.width - 16
+                        Text { width: parent.width; elide: Text.ElideRight; text: p.t.timeZone ? p.t.timeZone.replace(/_/g, " ") : "Not set"; color: Theme.text; font.pixelSize: 13 }
+                        Text { width: parent.width; wrapMode: Text.Wrap; visible: clock.known; text: (clock.now.full ?? "") + clock.dayNote; color: Theme.text2; font.pixelSize: 11 }
+                    }
+                    Row {
+                        id: zoneButtons
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        PillButton { label: p.pickingZone ? "Cancel" : p.t.timeZone ? "Change" : "Set"; busy: p.savingZone; onClicked: p.pickingZone = !p.pickingZone }
+                        PillButton { visible: !!p.t.timeZone && !p.pickingZone; label: "Clear"; busy: p.savingZone; onClicked: p.saveZone("") }
+                    }
+                }
+                Loader {
+                    width: parent.width
+                    active: p.pickingZone && zoneCard.visible
+                    visible: active
+                    sourceComponent: TimeZonePicker { current: p.t.timeZone ?? ""; busy: p.savingZone; onPicked: id => p.saveZone(id) }
                 }
                 Segmented {
                     width: parent.width

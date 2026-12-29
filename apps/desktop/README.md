@@ -112,6 +112,8 @@ New features go into the shared code; something that can only exist on one syste
   chats or restarting, and the list says *Not sent:*. Messages and files in one chat go out one at a time, in order.
 - **Conversation details** (the **i** at the top right, or **Ctrl+I**): the people (click one to copy the address),
   mute, pin, archive, and every photo, video, link and file shared in the chat; a date there shows the message.
+- **Their time**: set someone's time zone in the details, and the chat header shows what time it is for them ("3:41 AM
+  there (tomorrow)"). The hub keeps it, so the web app shows it too. Needs a hub with `/api/time-zones`.
 - **Finding things**: clicking a search result or the quote in a reply shows that message in its chat; the magnifying
   glass above a chat (or **Ctrl+Shift+F**) searches only that chat.
 - **Emoji picker**: the smiley in the message box (or **Ctrl+E**), with search and the ones you used lately first.

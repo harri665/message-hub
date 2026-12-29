@@ -42,6 +42,12 @@ Pinning single messages (1.2 and 1.3) is gone; migration 011 clears `message.pin
 
 Right-click a chat (web and desktop; press and hold on a touch screen) and choose **Mark as unread** to come back to it later. `POST /api/threads/:tid/unread` sets the unread count of the thread's newest chat to 1 when nothing in it is unread, and sends a live `conversation-updated` event. It is private to the hub: the phone and WhatsApp aren't told. Opening the chat marks it read again.
 
+## Their time zone
+
+Open a one-to-one chat's details (its name or the **i** button, web and desktop) and choose **Set** under **Time zone** to see what time it is for that person. The picker searches cities, countries and zone names. Their time then shows in the chat header, such as "3:41 AM there (tomorrow)", moves on by the minute, and says when it is another day for them. **Change** and **Clear** are in the same place, and without a zone nothing extra shows. Groups have no time zone.
+
+The zone is an IANA name (`Europe/London`), so daylight saving is right on both sides. It is kept in the hub on the person (`person.time_zone`, migration 014), so it covers their iMessage, SMS and WhatsApp chats, and nothing is sent to anyone. `POST /api/threads/:tid/time-zone` `{timeZone}` sets it (`null` clears it; 400 for an unknown zone, a fixed offset like `+02:00`, or a group) and sends a live `conversation-updated` event. `GET /api/threads/:tid` gives `timeZone`, and `GET /api/time-zones` is the picker's list. Each app works out the time itself, compared with the day on that device.
+
 ## The message menu
 
 Right-click a message, or press and hold it on a touch screen, for a menu with the reactions its service can send (iMessage's six tapbacks, or a row of WhatsApp emoji; choosing your current one again takes it away), **Reply** and **Copy** (and, in the desktop app, its attachments; in the web app **Copy Link** when you held a link). The **React** and **Reply** buttons beside a message under the pointer stay.

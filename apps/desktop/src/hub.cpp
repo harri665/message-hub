@@ -1838,6 +1838,7 @@ void Hub::onLive(const QString &text) {
         redecorateThreads();
         if (tid == m_tid) emit typingChanged();
     } else if (type == "conversation-updated") {
+        if (inCurrent) m_detailTimer.start();
         scheduleThreads(1500);
     } else if (type == "scheduled") {
         refreshAllScheduled();

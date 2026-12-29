@@ -20,6 +20,7 @@ import {
   checkAddress, convertVoice, findContacts, react, REACTIONS, setTyping, startConversation, updatePresence,
   type ComposeService,
 } from '../actions.js';
+import { personTimeZone, setTimeZone, timeZoneChoices } from '../timezones.js';
 import { archivedSummary, listThreads, searchMessages, threadConversations, threadMessages, type SearchFilter } from '../queries.js';
 
 const THUMB_WIDTHS = new Set([320, 640, 1280]);
@@ -202,6 +203,8 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
         archived: convs.every((c) => c.archived),
         pinned: convs.some((c) => !!c.pinned_at),
         muted: convs.every((c) => !!c.muted_until && new Date(c.muted_until) > new Date()),
+        /** Where the person lives (IANA name), or null when it isn't set. Always null for groups. */
+        timeZone: personId ? await personTimeZone(personId) : null,
         title: convs[0].title ?? name ?? members.map((m) => m.name ?? m.address).join(', '),
         conversations: convs.map((c) => ({
           id: c.id, network: c.network, title: c.title, lastMessageAt: c.last_message_at, unread: c.unread_count,
@@ -263,6 +266,13 @@ export function registerApiRoutes(app: FastifyInstance, bb: BlueBubbles, wa: Wha
         return { ok: true, pinned, pinnedAt: at };
       });
     }
+
+    // The time zone of the person a thread is with, so the apps can show what time it is for them. Kept on the person,
+    // so it is the same for their iMessage and WhatsApp chats. Private to the hub. null clears it.
+    r.post<{ Params: { tid: string }; Body: { timeZone?: string | null } }>('/api/threads/:tid/time-zone', async (req) => ({
+      ok: true, timeZone: await setTimeZone(req.params.tid, req.body?.timeZone),
+    }));
+    r.get('/api/time-zones', async () => timeZoneChoices());
 
     // Archive or unarchive every chat in a thread (a person's 1:1 chats are one thread). A thread counts as archived
     // when all its chats are; new messages never un-archive it. WhatsApp chats are archived on the account too, so the

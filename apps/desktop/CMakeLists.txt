@@ -79,6 +79,8 @@ qt_add_qml_module(message-hub
     qml/ShortcutsSheet.qml
     qml/ScheduledSheet.qml
     qml/DetailsPanel.qml
+    qml/TimeZonePicker.qml
+    qml/TheirClock.qml
     qml/EmojiPicker.qml
     qml/JumpPill.qml
     qml/Tip.qml

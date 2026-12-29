@@ -101,6 +101,7 @@ export function useLive(enabled: boolean, openTid: string | null) {
             break;
           case 'conversation-updated':
             invalidate(['threads']);
+            invalidate(['thread']);
             break;
           case 'status':
             invalidate(['status']);

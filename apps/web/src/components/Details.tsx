@@ -7,6 +7,7 @@ import { useThreadActions } from '../threadActions.ts';
 import { useDialog } from '../useDialog.ts';
 import { Avatar } from './Avatar.tsx';
 import { Icon } from './Icon.tsx';
+import { TimeZoneSetting } from './TheirTime.tsx';
 import { mediaOf, MediaViewer } from './MediaViewer.tsx';
 
 const TABS = [
@@ -70,6 +71,8 @@ export function Details({ thread: t, onClose, onShow }: { thread: ThreadDetail; 
             </button>
           ))}
         </div>
+
+        {t.tid.startsWith('p') && <TimeZoneSetting key={t.tid} thread={t} />}
 
         <h3 className="group-title">Shared</h3>
         <Shared tid={t.tid} onShow={onShow} />

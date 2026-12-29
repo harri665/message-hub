@@ -77,6 +77,8 @@ Item {
     }
     Component.onCompleted: Qt.callLater(view.showNewest)
 
+    TheirClock { id: theirClock; zone: Hub.current.timeZone ?? "" }
+
     // With glass, one tint behind the whole pane (header, messages and composer are clear over it).
     Rectangle {
         anchors.fill: parent
@@ -133,6 +135,7 @@ Item {
                         const n = names[c.lastService] ?? c.lastService;
                         if (seen.indexOf(n) < 0) seen.push(n);
                     }
+                    if (theirClock.known) seen.push(theirClock.now.time + " there" + theirClock.dayNote);
                     if (Hub.scheduled.count > 0) seen.push(Hub.scheduled.count + " scheduled");
                     return seen.join(" · ");
                 }
@@ -449,7 +452,7 @@ Item {
         onPhotosRequested: (items, id) => view.photosRequested(items, id)
         onMessageRequested: id => Hub.revealMessage(id)
     }
-    Shortcut { sequence: "Escape"; enabled: details.shown && view.visible && !view.covered; onActivated: details.close() }
+    Shortcut { sequence: "Escape"; enabled: details.shown && !details.pickingZone && view.visible && !view.covered; onActivated: details.close() }
     property bool covered: false  // something in the window is over this view, and Esc belongs to it
 
     SchedulePicker {

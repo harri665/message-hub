@@ -8,6 +8,7 @@ import { Highlight } from './Highlight.tsx';
 import { MessageBubble } from './MessageBubble.tsx';
 import { Composer } from './Composer.tsx';
 import { ClockGlyph, ScheduledBubbles } from './ScheduledBubbles.tsx';
+import { HeaderTime } from './TheirTime.tsx';
 import { useTyping } from '../stores.ts';
 import { discardSend, retrySend, sendMessage, useOutgoing, type NewSend, type Pending } from '../outgoing.ts';
 import { cachedThread, patchThread, useThreadActions } from '../threadActions.ts';
@@ -291,6 +292,7 @@ export function ThreadView({ tid, focus, onFocus, onBack }: {
               </Fragment>
             ))}
             {t?.isGroup && t.members.length > 0 && <span> with {t.members.length} people</span>}
+            <HeaderTime timeZone={t?.timeZone} />
             {!!scheduled.data?.length && (
               <button className="sched-count" onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} title="Jump to the scheduled messages">
                 <ClockGlyph /> {scheduled.data.length} scheduled

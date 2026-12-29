@@ -36,7 +36,12 @@ export interface ThreadDetail {
   members: { id: number; network: Network; address: string; name: string | null }[];
   /** Pinned to the top of the conversation list (private to the hub). */
   pinned: boolean;
+  /** Where the person lives (IANA name), or null when it isn't set and for groups. Missing from an older hub or cache. */
+  timeZone?: string | null;
 }
+
+/** A zone in the time zone picker. `search` has its places and countries, in lower case without accents. */
+export interface TimeZoneChoice { id: string; name: string; offset: string; search: string }
 
 export interface Attachment {
   id: number; mime: string | null; filename: string | null; size: number | null; width: number | null; height: number | null;
@@ -201,6 +206,9 @@ export const api = {
   markUnread: (tid: string) => post(`/api/threads/${tid}/unread`),
   mute: (tid: string, muted: boolean, hours: number | null = null) => post(`/api/threads/${tid}/mute`, { muted, hours }),
   pinThread: (tid: string, pinned: boolean) => post<{ ok: true; pinned: boolean }>(`/api/threads/${tid}/${pinned ? 'pin' : 'unpin'}`),
+  timeZones: () => request<TimeZoneChoice[]>('/api/time-zones'),
+  /** For the person, so for all their chats; null clears it. */
+  setTimeZone: (tid: string, timeZone: string | null) => post<{ ok: true; timeZone: string | null }>(`/api/threads/${tid}/time-zone`, { timeZone }),
   send: (tid: string, body: { text: string; conversationId?: number; replyToId?: number }) => post(`/api/threads/${tid}/send`, body),
   sendFile: (tid: string, file: File, conversationId?: number, caption?: string, voice = false) => {
     const form = new FormData();

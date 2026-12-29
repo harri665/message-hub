@@ -44,6 +44,7 @@ export function useThreadActions() {
       pin: (tid: string, pinned: boolean) => run(tid, () => api.pinThread(tid, pinned), 'Could not change the pin'),
       mute: (tid: string, muted: boolean, hours: number | null = null) =>
         run(tid, () => api.mute(tid, muted, hours), 'Could not change the mute setting'),
+      timeZone: (tid: string, timeZone: string | null) => run(tid, () => api.setTimeZone(tid, timeZone), 'Could not change the time zone'),
       read: (tid: string) => {
         patchThread(qc, tid, { unread: 0 });
         return run(tid, () => api.markRead(tid), 'Could not mark the chat as read');

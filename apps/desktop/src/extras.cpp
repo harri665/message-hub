@@ -10,11 +10,13 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QTimeZone>
 #include <QUrlQuery>
 #include <algorithm>
 
 #include "hub.h"
 #include "platform.h"
+#include "theme.h"
 
 // ---------- sending, one at a time per chat ----------
 
@@ -217,6 +219,40 @@ void Hub::refreshAllScheduled() {
         m_allScheduled = rows;
         emit allScheduledChanged();
     });
+}
+
+// ---------- time zones ----------
+
+void Hub::setTimeZone(const QString &tid, const QString &zone) {
+    const QJsonObject body{{"timeZone", zone.isEmpty() ? QJsonValue() : QJsonValue(zone)}};
+    handle(call("POST", "/api/threads/" + tid + "/time-zone", QJsonDocument(body).toJson()),
+           [this, tid](const QJsonDocument &doc) {
+               if (tid == m_tid) {
+                   m_detail["timeZone"] = doc.object().value("timeZone").toVariant();
+                   emit currentChanged();
+                   refreshDetail();
+               }
+               emit timeZoneSaved(tid, true);
+           },
+           [this, tid](int, const QString &e) { setError(e); emit timeZoneSaved(tid, false); });
+}
+
+void Hub::loadTimeZones() {
+    handle(call("GET", "/api/time-zones"), [this](const QJsonDocument &doc) { emit timeZonesReady(doc.array().toVariantList(), {}); },
+           [this](int, const QString &e) { emit timeZonesReady({}, e); });
+}
+
+QVariantMap Hub::theirTime(const QString &zone) const {
+    const QTimeZone z(zone.toUtf8());
+    if (zone.isEmpty() || !z.isValid()) return {};
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime there = now.toTimeZone(z);
+    const QLocale l;
+    const QString time = l.toString(there.time(), Theme::instance()->use24h() ? QStringLiteral("HH:mm") : QStringLiteral("h:mm AP"));
+    const qint64 ahead = now.date().daysTo(there.date());
+    const QString day = ahead == 0 ? QString() : ahead == 1 ? QStringLiteral("tomorrow") : ahead == -1 ? QStringLiteral("yesterday")
+                                                                                         : l.toString(there.date(), QStringLiteral("dddd"));
+    return {{"time", time}, {"day", day}, {"full", l.toString(there.date(), QStringLiteral("dddd, MMMM d")) + QStringLiteral(" at ") + time}};
 }
 
 // ---------- shared in a chat ----------
